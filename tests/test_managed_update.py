@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 from app_info import APP_EXE_NAME, APP_ID, MANIFEST_NAME, PRIVATE_CONTENTS_DIR, PRIVATE_MANIFEST_NAME
 from test_updates import make_program
-from tools.build_release import create_release_zip
+from scripts.build_release import create_release_zip
 from updating import file_transaction as transaction
 from updating import installer, package, releases
 

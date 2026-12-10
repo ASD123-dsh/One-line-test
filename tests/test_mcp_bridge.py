@@ -54,7 +54,7 @@ class McpBridgeTests(unittest.TestCase):
             self.assertNotIn(controller.server.server.token, connection.read_text(encoding="utf-8"))
             with patch("serial_comm.serial_manager.serial.Serial", return_value=port):
                 process = subprocess.Popen([str(SDK_PYTHON), "-B", "-X", "utf8", str(ROOT / "tests/mcp_client_probe.py"),
-                                            "--connection-file", str(connection), "--server", str(ROOT / "tools/mcp_server.py")],
+                                            "--connection-file", str(connection), "--server", str(ROOT / "scripts/mcp_server.py")],
                                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
                 queue = Queue()
                 def collect(stream, kind):

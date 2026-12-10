@@ -13,7 +13,7 @@ PDF、私有激活生成器或授权数据。PR/CI通过后合并main，标签�
 正式公开、Latest、标签及四附件大小/摘要和匿名实际下载核验后执行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地测试包/v1.58.9-ai-consent-20261119" `
   --record "build/release-v1.58.9-20261119/release-publication.json" `
   --notes "docs/releases/v1.58.9.md" `
@@ -142,13 +142,13 @@ V1.58.5 重打包：后台循环已取消每 10 帧采样一次的成功记录�
 2. 在项目根目录运行回归测试：
 
    ```powershell
-   python -B tools/check_project.py
+   python -B scripts/check_project.py
    ```
 
 3. 收到明确打包要求后，在有 PyInstaller 的 Windows 开发环境中运行：
 
    ```powershell
-   python tools/build_release.py
+   python scripts/build_release.py
    ```
 
    开发环境统一使用 Python 3.11.9 x64。收到打包要求后，按已验证基线安装工具：
@@ -259,9 +259,9 @@ V1.58.5 重打包：后台循环已取消每 10 帧采样一次的成功记录�
 | `updating/installer.py` | 安装协调、启动确认、文件回滚和成功后的安全清理 |
 | `updating/file_transaction.py` | 文件归属、冲突检查、最小备份、事务记录、文件替换和回滚 |
 | `updating/startup.py` | 绑定版本、路径、进程号与随机标识的启动握手，不访问协议或授权 |
-| `tools/update_installer.py` | 独立更新器打包入口 |
-| `tools/build_release.py` | 专属主包、旧客户端过渡包和校验文件打包 |
-| `tools/local_update_test.py` | 不联网的本地 EXE 验收，只在新建副本中调用真实更新器，不随正式包分发 |
+| `scripts/update_installer.py` | 独立更新器打包入口 |
+| `scripts/build_release.py` | 专属主包、旧客户端过渡包和校验文件打包 |
+| `scripts/local_update_test.py` | 不联网的本地 EXE 验收，只在新建副本中调用真实更新器，不随正式包分发 |
 | `tests/test_updates.py` | 附件选择、下载、路径、双格式完整包及模拟构建验证 |
 | `tests/test_managed_update.py` | 混放不改动、最小备份、文件回滚和原生占用验证 |
 | `tests/test_update_startup.py` | 启动握手、超时、短期退出和真实 Qt 子进程验证 |
@@ -285,14 +285,14 @@ V1.58.5 重打包：后台循环已取消每 10 帧采样一次的成功记录�
 
 ## 发布成功后的自动归档
 
-开发侧每次正式发布成功后，默认执行 `tools/archive_release.py`，不需要用户再次
+开发侧每次正式发布成功后，默认执行 `scripts/archive_release.py`，不需要用户再次
 要求归档。它不联网、不发布、不编译，不在客户软件中增加后台任务。调用方必须先
 完成 GitHub 发布及线上核验，并保存与 V1.58.2 相同结构的真实发布 JSON 记录。
 
 首次收尾命令示例（后续替换为对应版本和实际输出路径）：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/升级测试/release" `
   --record "dist/升级测试/reports/v1.58.2-publication.json" `
   --notes "docs/releases/v1.58.2.md" `
@@ -321,7 +321,7 @@ python -B tools/archive_release.py `
 V1.58.3 沿用用户已验收的菜单合并包，发布成功并完成实际线上核验后执行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地修复包/v1.58.3-menu-20261019" `
   --record "build/release-v1.58.3-20261020/release-publication.json" `
   --notes "docs/releases/v1.58.3.md" `
@@ -369,7 +369,7 @@ CI 的 `--require-tracked` 会检查新增源码是否遗漏；本地尚未提�
 正式公开、标签和线上附件核验通过后，执行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地修复包/v1.58.4-lishen-20261021" `
   --record "build/release-v1.58.4-20261021/release-publication.json" `
   --notes "docs/releases/v1.58.4.md" `
@@ -388,7 +388,7 @@ python -B tools/archive_release.py `
 线上公开状态、标签提交、Latest、四附件大小和摘要及实际下载均核验成功后执行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地修复包/v1.58.5-icons-history-20261022" `
   --record "build/release-v1.58.5-20261023/release-publication.json" `
   --notes "docs/releases/v1.58.5.md" `
@@ -413,7 +413,7 @@ python -B tools/archive_release.py `
 以下命令只在公开状态、标签、四附件大小/摘要和实际下载全部核验后运行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地修复包/v1.58.6-search-ime-20261027" `
   --record "build/release-v1.58.6-20261027/release-publication.json" `
   --notes "docs/releases/v1.58.6.md" `

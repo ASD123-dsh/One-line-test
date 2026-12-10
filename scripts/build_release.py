@@ -75,7 +75,7 @@ def build_release(output_dir):
             "--distpath", str(temporary / "helper"),
             "--workpath", str(temporary / "helper-work"),
             "--specpath", str(temporary / "spec-helper"),
-            str(ROOT_DIR / "tools" / "update_installer.py"),
+            str(ROOT_DIR / "scripts" / "update_installer.py"),
         ])
         helper = temporary / "helper" / UPDATER_EXE_NAME
         program_dir = build_main_program(temporary, helper, PRIVATE_CONTENTS_DIR, "program")

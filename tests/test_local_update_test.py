@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 
 from app_info import APP_ID, APP_NAME, APP_EXE_NAME
 from test_updates import make_program
-from tools.build_release import create_release_zip
-from tools import local_update_test as local_test
+from scripts import local_update_test as local_test
+from scripts.build_release import create_release_zip
 from updating.package import file_sha256
 from updating.releases import UpdateError
 

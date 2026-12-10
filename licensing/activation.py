@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Offline activation helpers for the distributed desktop build."""
+"""客户端离线授权校验，仅保留公钥、验签和授权状态。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 import os
 import subprocess
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -19,8 +19,6 @@ LICENSE_SCOPE = "sifexe-offline-activation-v2"
 LEGACY_LICENSE_SCOPE = "sifexe-offline-activation-v1"
 LICENSE_FILE_NAME = "activation_license.json"
 ACTIVATION_TOKEN_VERSION = 2
-DEFAULT_VALIDITY_VALUE = 30
-DEFAULT_VALIDITY_UNIT = "days"
 INVALID_UUID_MARKERS = {
     "",
     "00000000-0000-0000-0000-000000000000",
@@ -35,23 +33,11 @@ g9jBxh7med26lhXlLzyupBxzCfJRu8qyaNobQHE1LHlv4vO3jBKJIMSzOpgAqC+s
 +4mIfygzNKjfcIokCa7SrR7J59kWLcm9QQIDAQAB
 -----END RSA PUBLIC KEY-----"""
 
-DURATION_UNITS = {
-    "hours": ("小时", 3600),
-    "days": ("天", 86400),
-    "weeks": ("周", 7 * 86400),
-    "months": ("月", 30 * 86400),
-    "years": ("年", 365 * 86400),
-}
-
 
 def _normalize_base64_token(token: str) -> str:
     if not isinstance(token, str):
         return ""
     return "".join(token.strip().split())
-
-
-def _encode_token_part(raw_bytes: bytes) -> str:
-    return base64.urlsafe_b64encode(raw_bytes).decode("ascii").rstrip("=")
 
 
 def _decode_token_part(encoded: str) -> bytes:
@@ -91,32 +77,6 @@ def build_legacy_activation_message(device_code: str) -> bytes:
     return f"{LEGACY_LICENSE_SCOPE}|{normalized_code}".encode("utf-8")
 
 
-def build_validity_seconds(validity_value: int, validity_unit: str) -> int:
-    if (
-        isinstance(validity_value, bool)
-        or not isinstance(validity_value, int)
-        or validity_value <= 0
-    ):
-        raise ValueError("有效时长必须大于 0")
-    unit_info = DURATION_UNITS.get(validity_unit)
-    if unit_info is None:
-        raise ValueError("不支持的有效时长单位")
-    return validity_value * unit_info[1]
-
-
-def describe_validity_duration(validity_value: int, validity_unit: str) -> str:
-    if (
-        isinstance(validity_value, bool)
-        or not isinstance(validity_value, int)
-        or validity_value <= 0
-    ):
-        raise ValueError("有效时长必须大于 0")
-    unit_info = DURATION_UNITS.get(validity_unit)
-    if unit_info is None:
-        raise ValueError("不支持的有效时长单位")
-    return f"{validity_value}{unit_info[0]}"
-
-
 def format_remaining_duration(remaining_seconds: Optional[int]) -> str:
     if remaining_seconds is None:
         return "长期有效"
@@ -137,51 +97,6 @@ def format_remaining_duration(remaining_seconds: Optional[int]) -> str:
     if not parts:
         return "不足1分钟"
     return "".join(parts)
-
-
-def _build_signed_payload(
-    device_code: str,
-    *,
-    issued_at: datetime,
-    expires_at: datetime,
-) -> dict:
-    return {
-        "scope": LICENSE_SCOPE,
-        "version": ACTIVATION_TOKEN_VERSION,
-        "device_code": normalize_device_code(device_code),
-        "issued_at": issued_at.isoformat(timespec="seconds"),
-        "expires_at": expires_at.isoformat(timespec="seconds"),
-    }
-
-
-def generate_activation_code(
-    device_code: str,
-    private_key: rsa.PrivateKey,
-    *,
-    validity_seconds: Optional[int] = None,
-    issued_at: Optional[datetime] = None,
-) -> str:
-    if validity_seconds is None:
-        signature = rsa.sign(
-            build_legacy_activation_message(device_code),
-            private_key,
-            "SHA-256",
-        )
-        return _encode_token_part(signature)
-
-    if validity_seconds <= 0:
-        raise ValueError("有效时长必须大于 0")
-
-    issued_at = issued_at or datetime.now()
-    expires_at = issued_at + timedelta(seconds=validity_seconds)
-    payload = _build_signed_payload(
-        device_code,
-        issued_at=issued_at,
-        expires_at=expires_at,
-    )
-    payload_bytes = _serialize_payload(payload)
-    signature = rsa.sign(payload_bytes, private_key, "SHA-256")
-    return f"{_encode_token_part(payload_bytes)}.{_encode_token_part(signature)}"
 
 
 def inspect_activation_code(

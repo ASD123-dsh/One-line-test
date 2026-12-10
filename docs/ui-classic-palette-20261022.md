@@ -26,7 +26,7 @@
 - `git diff --check` 通过；未测试真实串口硬件、转码板、目标仪表或完整跨版本升级。
 
 前后几何、源码摘要、备份和三张实际控件截图记录于
-[配色源码验证记录](ui-classic-palette-verification-20261022.json)，其中 `compiled: false`
+本地 `ui-classic-palette-verification-20261022.json`（不进 Git），其中 `compiled: false`
 及旧 EXE 摘要描述的是收到打包确认之前的源码核验阶段，不代表当前打包状态。
 
 ## 打包与发布边界
@@ -112,7 +112,7 @@ SHA-256：`367f33305d9dfdc6c22d583802e522731e242326a9d4c9ecc8e80c11ab26cf35`。
 - `docs/releasing.md`：补充本地重打包、不发布的状态。
 - `docs/ui-navy-palette-20261022.md`：标明历史构建证据与后续源码状态。
 - `docs/ui-classic-palette-20261022.md`：本记录。
-- `docs/ui-classic-palette-verification-20261022.json`：配色源码核验及后续打包记录定位。
+- `docs/ui-classic-palette-verification-20261022.json`：本地配色源码核验及后续打包记录定位。
 - `dist/AD仪表一线通协议测试工具/`：仅按原构建脚本生成并完整校验后替换程序。
 - `dist/历史归档/本地修复包/v1.58.5-classic-20261022/`：两个 ZIP、两个 SHA 附件和本地打包核验。
 

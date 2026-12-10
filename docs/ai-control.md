@@ -53,10 +53,11 @@ python -B -m venv .venv-mcp
 ## Codex注册
 
 2026-11-17经用户确认，已在本机`C:\Users\hello\.codex\config.toml`注册`ad_oneline`。
-注册不会开启一线通接口或授予写权限。实际STDIO入口如下，不包含会话令牌：
+注册不会开启一线通接口或授予写权限。新工作区使用 `scripts/mcp_server.py`；
+本机原登记的 `tools/mcp_server.py` 仍可转发，无须重新注册。命令不包含会话令牌：
 
 ```powershell
-codex mcp add ad_oneline -- "D:\work\Self_Made_Program\sifexe-Refactoring\.venv-mcp\Scripts\python.exe" -B -X utf8 "D:\work\Self_Made_Program\sifexe-Refactoring\tools\mcp_server.py" --connection-file "C:\Users\hello\AppData\Local\ad-meter-single-wire-tool\ai-control\connection.json"
+codex mcp add ad_oneline -- "D:\work\Self_Made_Program\sifexe-Refactoring\.venv-mcp\Scripts\python.exe" -B -X utf8 "D:\work\Self_Made_Program\sifexe-Refactoring\scripts\mcp_server.py" --connection-file "C:\Users\hello\AppData\Local\ad-meter-single-wire-tool\ai-control\connection.json"
 ```
 
 也可在Codex MCP设置中新增STDIO服务器，填写同样的程序和参数。等效配置示例：
@@ -64,7 +65,7 @@ codex mcp add ad_oneline -- "D:\work\Self_Made_Program\sifexe-Refactoring\.venv-
 ```toml
 [mcp_servers.ad_oneline]
 command = 'D:\work\Self_Made_Program\sifexe-Refactoring\.venv-mcp\Scripts\python.exe'
-args = ['-B', '-X', 'utf8', 'D:\work\Self_Made_Program\sifexe-Refactoring\tools\mcp_server.py', '--connection-file', 'C:\Users\hello\AppData\Local\ad-meter-single-wire-tool\ai-control\connection.json']
+args = ['-B', '-X', 'utf8', 'D:\work\Self_Made_Program\sifexe-Refactoring\scripts\mcp_server.py', '--connection-file', 'C:\Users\hello\AppData\Local\ad-meter-single-wire-tool\ai-control\connection.json']
 startup_timeout_sec = 20
 tool_timeout_sec = 90
 enabled = true

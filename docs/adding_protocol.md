@@ -232,7 +232,7 @@ python -m unittest discover -s tests -v
 统一源码检查（不生成字节码、不调用编译器或打包器）：
 
 ```powershell
-python -B tools/check_project.py
+python -B scripts/check_project.py
 ```
 
 如果只修改一个协议，可先运行对应测试模块，再执行完整测试。例如：

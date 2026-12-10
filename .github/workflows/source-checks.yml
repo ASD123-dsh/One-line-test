@@ -29,4 +29,4 @@ jobs:
       - name: Install pinned runtime dependencies
         run: python -m pip install -r requirements-lock.txt
       - name: Check source tracking, syntax and regression tests
-        run: python -B tools/check_project.py --require-tracked
+        run: python -B scripts/check_project.py --require-tracked

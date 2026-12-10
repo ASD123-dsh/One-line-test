@@ -4,7 +4,7 @@ __pycache__/
 *$py.class
 
 # Distribution / packaging
-# 新生成程序与正式归档留在本地或 GitHub Releases；不自动移除历史已跟踪文件。
+# 本地程序、测试副本和发行归档均不纳入 Git；公开更新附件单独上传至 Releases。
 /dist/
 build/
 develop-eggs/
@@ -88,12 +88,17 @@ Desktop.ini
 # Logs
 *.log
 
-# Local activation private key
+# 本地私有工具、签发材料和授权记录
+/tools/
 keys/
-tools/activation_code.txt
-# 激活码生成工具仅保留本地，禁止再次作为公开源码提交。
-/tools/activation_tool.py
-/tools/generate_activation_code.py
+activation_private.pem
+activation_code.txt
+activation_license.json
+activation_tool.py
+generate_activation_code.py
+test_activation_tool.py
+/docs/private-activation-tools-20261026.md
+/docs/ui-classic-palette-verification-20261022.json
 
 # Documentation
 PDF/

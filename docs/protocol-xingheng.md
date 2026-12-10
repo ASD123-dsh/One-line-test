@@ -81,7 +81,7 @@ Git基线为`ccbcdcbe4528c4827c718dac30fc9e632c9b9407`；原跟踪文件可按�
 正式发布与下载核验后执行：
 
 ```powershell
-python -B tools/archive_release.py `
+python -B scripts/archive_release.py `
   --source "dist/历史归档/本地测试包/v1.58.8-xingheng-20261110" `
   --record "build/release-v1.58.8-20261110/release-publication.json" `
   --notes "docs/releases/v1.58.8.md" `

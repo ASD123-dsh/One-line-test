@@ -184,7 +184,7 @@ BYTE6 仍为前五字节的 8 位累加和。例如 SOC 为 `80%` 时生成
 `配置 / 诊断 → 检测更新` 后查询本仓库 GitHub Releases；发现新版会自动下载完整 ZIP，
 校验通过后再由用户确认“升级并重启”。“扫码反馈”继续打开原有页面。
 
-作者使用 `python tools/build_release.py` 生成带独立更新器的完整发布包，上传到
+作者使用 `python scripts/build_release.py` 生成带独立更新器的完整发布包，上传到
 同版本标签的 GitHub Release。之前没有更新功能的用户需要先手动安装一次新版本。
 详见[软件发布与手动升级说明](docs/releasing.md)。
 本次功能见 [V1.58.9 发布说明](docs/releases/v1.58.9.md)，旧客户端迁移要求见
@@ -193,8 +193,8 @@ BYTE6 仍为前五字节的 8 位累加和。例如 SOC 为 `80%` 时生成
 [逐文件升级说明](docs/update-managed-files-20261015.md)。
 
 当前本地最新版固定使用 `dist/AD仪表一线通协议测试工具/`；本地升级测试统一在
-`dist/升级测试/`，旧发行包和备份在 `dist/历史归档/`。具体入口见
-[本地产物导航](dist/README.md)，整理及恢复记录见
+`dist/升级测试/`，旧发行包和备份在 `dist/历史归档/`。本地导航为
+`dist/README.md`（不进 Git），整理及恢复记录见
 [目录清理记录](docs/workspace-cleanup-20261015.md)。
 
 ## 架构
@@ -224,7 +224,7 @@ One-line-test/
 │   ├── send_worker.py              # 单一在途任务的后台写入线程
 │   └── timing.py                   # 线速估算和写入统计
 ├── licensing/                      # 本地授权校验
-├── tools/                          # 源码检查、发布归档；激活码生成工具仅本地私有
+├── scripts/                        # 源码检查、构建、发布归档与 MCP 入口
 ├── tests/                          # 单元测试和无界面 GUI 测试
 ├── docs/
 │   └── adding_protocol.md          # 新增协议开发指南
@@ -256,19 +256,19 @@ One-line-test/
 软件测试可验证帧编码、参数边界、校验和、注册表完整性及界面映射，但不能替代
 转码固件编译、示波器波形检查和目标仪表/BMS 联调。
 
-## 本地私有激活工具
+## 本地私有文件
 
-`tools/activation_tool.py`（图形界面）和 `tools/generate_activation_code.py`（命令行）
-仅供维护者在本地使用，不再纳入公开仓库或发行附件；已有本地文件保留原路径。
-签名私钥、生成的激活码和客户授权继续只留本地，不随源码、备份或安装包上传。
+`tools/`、`dist/`、`keys/` 和 `PDF/` 不纳入 Git。激活码签发工具、私钥、
+实际激活码及客户授权仅在本地保存，不随源码或安装包发布。公开的开发入口位于
+`scripts/`；用户仍从 GitHub Releases 下载单独发布的客户端更新附件。
 
-软件仍通过 `licensing/activation.py` 中的公钥验证激活码，不需要这两个生成工具，
+软件仍通过 `licensing/activation.py` 中的公钥验证激活码，不需要签发工具，
 检测更新及升级也不依赖它们。此调整不改变版本号、既有激活码、授权记录或已发布程序。
-忽略规则和 CI 检查共同防止再次提交；不要用强制添加或改名复制绕过。
+提交前使用 `python -B scripts/check_project.py --require-tracked` 检查；不要用强制添加
+或改名复制绕过忽略规则。
 
 普通删除只影响后续源码版本，旧提交、旧标签及已下载副本仍可能保留历史代码；
-本次未重写历史或删除既有发行版。范围与验证见
-[私有工具移除记录](docs/private-activation-tools-20261026.md)。
+不会因此重写历史或删除既有发行版。
 
 ## 本机AI控制
 
@@ -289,13 +289,13 @@ V1.58.8及上次V1.58.9恢复包保留，正式附件、发布记录和校验统
 在 PowerShell 中执行统一检查（只解析语法和运行测试，不编译或打包）：
 
 ```powershell
-python -B tools/check_project.py
+python -B scripts/check_project.py
 ```
 
 仅执行只读语法分析：
 
 ```powershell
-python -B tools/check_project.py --static-only
+python -B scripts/check_project.py --static-only
 ```
 
 以上命令不等同于：

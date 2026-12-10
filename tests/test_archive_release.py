@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app_info import APP_ID, GITHUB_REPOSITORY
-from tools import archive_release as archiver
+from scripts import archive_release as archiver
 from updating.package import file_sha256
 from updating.releases import UpdateError, asset_name_for_version
 

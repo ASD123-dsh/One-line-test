@@ -80,7 +80,7 @@ GitHub 摘要以及实际下载摘要均匹配。真实 PR、提交、CI、发�
   `tests/test_ui_icon_rendering.py`。
 - 既有界面阶段记录：`docs/ui-soft-glass-20261022.md`、`docs/ui-reference-alignment-20261022.md`、
   `docs/ui-navy-palette-20261022.md`、`docs/ui-classic-palette-20261022.md`、
-  `docs/ui-classic-palette-verification-20261022.json`、`docs/ui-icons-history-20261022.md`。
+  `docs/ui-classic-palette-verification-20261022.json`（仅本地保留）、`docs/ui-icons-history-20261022.md`。
 - 发布记录：`docs/releases/v1.58.5.md`、`docs/release-v1.58.5-20261023.md`。
 
 开发侧另同步 `dist/README.md` 到正式归档位置，不提交生成程序文件；发布后归档附件

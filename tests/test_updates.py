@@ -18,7 +18,7 @@ from app_info import (
     APP_EXE_NAME, APP_ID, APP_NAME, GITHUB_REPOSITORY,
     PRIVATE_CONTENTS_DIR, PRIVATE_MANIFEST_NAME,
 )
-from tools.build_release import create_release_zip
+from scripts.build_release import create_release_zip
 from updating import controller, installer, package, releases
 
 
@@ -328,7 +328,7 @@ class PackageTests(unittest.TestCase):
     def test_build_script_generates_both_layouts_without_invoking_compiler(self):
         """模拟 PyInstaller 产物验证构建参数和双附件，不执行编译或用户 EXE。"""
         from app_info import APP_VERSION
-        from tools import build_release as builder
+        from scripts import build_release as builder
         calls = []
 
         def simulate_pyinstaller(arguments):

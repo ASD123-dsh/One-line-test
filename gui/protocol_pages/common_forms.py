@@ -52,7 +52,14 @@ class CommonProtocolForms:
             widget.setProperty("formColumns", True)
             layout.setColumnStretch(0, 1)
             layout.setColumnStretch(1, 1)
-        if protocol == PROTOCOL_HANGZHOU_ANXIAN:
+            # 富士达定制版与旧瑞轮共用 D2；保留原绑定，用同一个开关展示两种含义。
+            labels = [
+                ("运动里程模式 (D3)", True),
+                ("坡道驻车 / 超速提示音 (D2)", True),
+                ("P档启动保护 (D1)", True),
+                ("TCS显示 (D0)", True),
+            ]
+        elif protocol == PROTOCOL_HANGZHOU_ANXIAN:
             layout.setContentsMargins(8, 8, 8, 8)
             layout.setHorizontalSpacing(18)
             layout.setVerticalSpacing(6)
@@ -169,7 +176,10 @@ class CommonProtocolForms:
             3 if protocol == PROTOCOL_HANGZHOU_ANXIAN else 1,
         )
 
-        if protocol == PROTOCOL_SXSY:
+        if protocol == PROTOCOL_RUILUN:
+            self.speed_alarm_cb.setToolTip("富士达定制版：坡道驻车；旧版瑞轮：超速提示音。勾选置 1。")
+            self.tcs_status_cb.setToolTip("勾选显示 TCS，取消勾选不显示。")
+        elif protocol == PROTOCOL_SXSY:
             self.sxsy_p_gear_group = QButtonGroup(widget)
             for state_code, button in (
                 (0x00, self.distance_mode_cb),
@@ -284,18 +294,18 @@ class CommonProtocolForms:
             layout.setHorizontalSpacing(18)
             layout.setVerticalSpacing(6)
 
+        speed_mode_has_high_bit = self.current_protocol in {
+            PROTOCOL_XINRI,
+            PROTOCOL_YADEA,
+            PROTOCOL_JINGXIAN,
+            PROTOCOL_DONGWEI_GTXH,
+        }
+        hide_gear_four = speed_mode_has_high_bit and self.current_protocol != PROTOCOL_XINRI
         if self.current_protocol == PROTOCOL_SXSY:
             d7_text = "三速功能 (D7)"
         else:
             d7_text = (
-                "速度模式高位 (D7)"
-                if self.current_protocol in {
-                    PROTOCOL_XINRI,
-                    PROTOCOL_YADEA,
-                    PROTOCOL_JINGXIAN,
-                    PROTOCOL_DONGWEI_GTXH,
-                }
-                else "四档指示 (D7)"
+                "速度模式高位 (D7)" if speed_mode_has_high_bit else "四档指示 (D7)"
             )
         if self.current_protocol == PROTOCOL_SXSY:
             speed_mode_label = "档位编码 (D1~D0：0=N档/1=D档/2=中速/3=高速):"
@@ -309,8 +319,13 @@ class CommonProtocolForms:
                 else "三速模式 (D1~D0):"
             )
 
-        self.gear_four_cb = QCheckBox(d7_text)
-        layout.addWidget(self.gear_four_cb, 0, 0)
+        self.gear_four_cb = QCheckBox(d7_text, widget)
+        if hide_gear_four:
+            # 档位值已控制 D7；保留旧配置的绑定，但不显示不参与编码的勾选项。
+            self.gear_four_cb.setEnabled(False)
+            self.gear_four_cb.hide()
+        else:
+            layout.addWidget(self.gear_four_cb, 0, 0)
 
         motor_running_text = (
             "TCS指示 (D6) - 1=显示/0=默认"
@@ -320,13 +335,11 @@ class CommonProtocolForms:
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             motor_running_text = "电机运行中 (D6)"
         self.motor_running_cb = QCheckBox(motor_running_text)
-        layout.addWidget(
-            self.motor_running_cb,
-            0,
-            1,
-            1,
-            3 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1,
-        )
+        if hide_gear_four:
+            layout.addWidget(self.motor_running_cb, 0, 0, 1, 2)
+        else:
+            span = 3 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1
+            layout.addWidget(self.motor_running_cb, 0, 1, 1, span)
 
         self.brake_cb = QCheckBox("刹车 (D5)")
         if self.current_protocol in {PROTOCOL_XINRI, PROTOCOL_SHENZHOUXING}:
@@ -371,17 +384,7 @@ class CommonProtocolForms:
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 0,
         )
         self.speed_mode_spin = QSpinBox()
-        self.speed_mode_spin.setRange(
-            0,
-            7
-            if self.current_protocol in {
-                PROTOCOL_XINRI,
-                PROTOCOL_YADEA,
-                PROTOCOL_JINGXIAN,
-                PROTOCOL_DONGWEI_GTXH,
-            }
-            else 3,
-        )
+        self.speed_mode_spin.setRange(0, 7 if speed_mode_has_high_bit else 3)
         if self.current_protocol == PROTOCOL_SXSY:
             self.speed_mode_spin.setToolTip(
                 "0=N档，1=D档，2=中速（文档默认），3=高速"
@@ -427,6 +430,7 @@ class CommonProtocolForms:
             d7_enabled = True
         elif self.current_protocol in {
             PROTOCOL_RUILUN,
+            PROTOCOL_YADEA,
             PROTOCOL_DONGWEI_GTXH,
             PROTOCOL_YOUYIBAO,
             PROTOCOL_JINGXIAN,
@@ -541,6 +545,7 @@ class CommonProtocolForms:
 
         if self.current_protocol == PROTOCOL_XINRI:
             # 新日 DATA5 仅定义 D6（一键修复），其余位均按规格书保留。
+            self.one_key_enable_cb.setText("一键修复指示 (D6)")
             self.current_70_flag_cb.setText("备用 (D7)")
             self.current_70_flag_cb.setEnabled(False)
             for checkbox, bit_name in (

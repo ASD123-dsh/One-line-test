@@ -209,6 +209,7 @@ class ProtocolHandler(
                 value |= 0x80
         elif protocol_name in {
             PROTOCOL_RUILUN,
+            PROTOCOL_YADEA,  # 雅迪规格书定义 DATA5.D7 为 70% 电流标志。
             PROTOCOL_YOUYIBAO,
             PROTOCOL_JINGXIAN,
             PROTOCOL_DONGWEI_GTXH,

@@ -192,6 +192,25 @@ class AiControlTests(unittest.TestCase):
         events = self.command("results")["events"]
         self.assertEqual(len([item for item in events if item["type"] == "written"]), 1)
 
+    def test_ruilun_raw_frame_keeps_mcp_contract_and_supports_parameter_changes(self):
+        """瑞轮仍接受场景4原始帧，试算和失败改参不会改掉已应用的字节。"""
+        self.enable()
+        raw = [0x09, 0x61, 0xA1, 0x80, 0x41, 0, 0, 0, 0, 0xB2, 0x03, 0xFE]
+        self.assertEqual(self.command("set_raw_frame", {"frame": raw})["bytes"], raw)
+        self.assertEqual(self.command("status")["scenario_id"], 4)
+        self.assertTrue(self.window.custom_radio.isChecked())
+        self.assertTrue(self.window.tcs_status_cb.isChecked())
+
+        edited = raw.copy()
+        edited[2] &= ~0x01
+        args = {"parameters": {"tcs_status": False}}
+        self.assertEqual(self.command("preview", args)["bytes"], edited)
+        self.assertEqual(self.command("preview")["bytes"], raw)
+        self.command("configure", {"parameters": {"voltage_72v": True, "current_percentage": 43}}, ok=False)
+        self.assertEqual(self.window.voltage_group.checkedId(), -1)
+        self.assertEqual(self.command("preview")["bytes"], raw)
+        self.assertEqual(self.command("configure", args)["preview"]["bytes"], edited)
+
     def test_recent_duplicate_id_cannot_submit_a_second_frame(self):
         """网络重放同一请求只返回原受理编号，不重复消耗序号或写串口。"""
         self.enable()

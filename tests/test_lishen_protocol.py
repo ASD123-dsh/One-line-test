@@ -274,18 +274,19 @@ class LishenWindowTests(unittest.TestCase):
             validate_config(invalid)
 
     def test_custom_frame_editor_and_packet_use_six_bytes_and_sum(self):
-        """全部自定义和包组均继承六字节元数据，不退回十二字节/XOR。"""
+        """帧配置和包组均继承六字节元数据，不退回十二字节/XOR。"""
         window = self.window
-        window.frame_custom_radio.click()
-        self.assertEqual(window.custom_frame_data, [0, 50, 48, 25, 0, 123])
-        editor = FrameConfigDialog(initial_frame=window.custom_frame_data,
+        window.custom_radio.click()
+        frame = window.frame_preview.frame_snapshot(PROTOCOL_LISHEN_BMS)
+        self.assertEqual(frame, [0, 50, 48, 25, 0, 123])
+        editor = FrameConfigDialog(initial_frame=frame,
                                    byte_descriptions=window.protocol_handler.get_byte_descriptions(PROTOCOL_LISHEN_BMS),
                                    checksum_mode=window.protocol_handler.get_protocol_checksum_mode(PROTOCOL_LISHEN_BMS))
         self.addCleanup(editor.close)
         self.assertEqual(len(editor.byte_editors), 6)
         self.assertEqual(editor.calculate_checksum([0, 50, 48, 246, 0]), 88)
-        payload = build_packet_sequence_payload([window.custom_frame_data], 6, checksum_mode="sum")
-        self.assertEqual(load_packet_sequence_payload(payload, 6), [window.custom_frame_data])
+        payload = build_packet_sequence_payload([frame], 6, checksum_mode="sum")
+        self.assertEqual(load_packet_sequence_payload(payload, 6), [frame])
         with self.assertRaises(ValueError):
             load_packet_sequence_payload(payload, 12)
 

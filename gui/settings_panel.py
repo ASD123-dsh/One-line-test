@@ -4,6 +4,7 @@
 
 from dataclasses import asdict
 
+from PyQt5.QtCore import QSignalBlocker
 from PyQt5.QtWidgets import QFileDialog, QMenu, QMessageBox, QToolButton
 
 from app_info import APP_ID
@@ -41,8 +42,8 @@ class SettingsPanel:
 
     def capture_configuration(self):
         """读取当前界面为独立配置，不保存串口身份、授权信息和自动发送开关。"""
-        scenario = self.scenario_group.checkedId()
-        state = self.get_current_status_from_ui() if scenario == 3 else self.current_status
+        scenario = self.configuration_scenario_id()
+        state = self._active_status()
         return validate_config({
             "schema": 1, "app_id": APP_ID,
             "remember": self.remember_settings_action.isChecked(),
@@ -57,7 +58,11 @@ class SettingsPanel:
         data = validate_config(data)
         if self.serial_manager.is_connected or self.serial_manager.is_cyclic_sending() or self.serial_manager.is_write_pending():
             raise ValueError("请先停止发送并断开串口，再导入配置；导入后不会自动重连")
-        self.on_protocol_changed(data["protocol"])
+        protocol = data["protocol"]
+        # 恢复时同时更新协议下拉框，避免显示默认瑞轮、实际按保存协议组帧。
+        with QSignalBlocker(self.protocol_combo):
+            self.protocol_combo.setCurrentText(protocol)
+        self.on_protocol_changed(protocol)
         self.baud_combo.setCurrentText(str(data["baud_rate"]))
         self.tosc_spin.setValue(data["tosc_us"])
         self.interval_spin.setValue(data["interval_ms"])
@@ -65,10 +70,11 @@ class SettingsPanel:
         spec = get_protocol_ui_spec(self.current_protocol)
         getattr(self, spec.status_writer)()
         self.packet_sequence_frames = data["packet_sequences"]
+        if data["scenario_id"] == 4:
+            self.set_original_frame(data["custom_frame"])
+            return
         self.scenario_group.button(data["scenario_id"]).setChecked(True)
         self.on_scenario_changed()
-        self.custom_frame_data = data["custom_frame"]
-        self.update_current_frame_display()
 
     def load_remembered_configuration(self):
         """只恢复用户明确开启记忆的本机配置，损坏配置保留原件并回到默认值。"""

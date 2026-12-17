@@ -86,7 +86,7 @@ class XinghengBmsPages:
                 "result1_raw": "客户截图原始值9E；不保证新数据通过接收端验密",
                 "version": "默认沿用客户截图13；主、次版本均不能为F",
             }
-            control.setToolTip(hints.get(spec.name, f"{spec.minimum}～{spec.maximum}；步进{spec.step}；FF/FFFF等无效值请使用全部自定义帧测试"))
+            control.setToolTip(hints.get(spec.name, f"{spec.minimum}～{spec.maximum}；步进{spec.step}；FF/FFFF等无效值请在帧配置中测试"))
             control.valueChanged.connect(self.on_xingheng_value_changed)
             self.xingheng_controls[spec.name] = control
             layout.addWidget(control, row + 1, column)
@@ -123,9 +123,9 @@ class XinghengBmsPages:
             self.serial_manager.stop_cyclic_send()
             self._reset_send_action_buttons()
             self.send_status.setText("就绪")
-        self.custom_frame_data = None
+        self._frame_edit = None
         self.show_xingheng_bms_status_config()
-        self._refresh_parameter_mode()
+        self._update_frame_edit_controls()
         self.update_current_frame_display()
 
     def update_xingheng_bms_ui_from_status(self):

@@ -3,6 +3,7 @@
 """协议 xinsiwei 的帧编码、位映射与流水号规则。"""
 
 from typing import List, Tuple
+from ..constants import PLUSCODE_BYTE_OFFSETS, XINSIWEI_DEVICE_CODE
 from ..definitions import (
     PROTOCOL_CHANGZHOU_XINSIWEI,
 )
@@ -78,8 +79,12 @@ class XinsiweiCodec:
         if not is_valid:
             return False, [], error_msg
 
+        return True, self._encode_xinsiwei_wire_frame(self._build_xinsiwei_plain_frame(status)), ""
+
+    def _build_xinsiwei_plain_frame(self, status: StatusBits) -> List[int]:
+        """组装 PlusCode 变换前的字节，让表单回填共用原编码。"""
         frame = [0] * 12
-        frame[0] = 0x30
+        frame[0] = XINSIWEI_DEVICE_CODE
         frame[1] = status.xinsiwei_sequence & 0xFF
         frame[2] = ((status.xinsiwei_sequence >> 8) & 0x0F) << 4
         frame[2] |= self._encode_xinsiwei_status1(status)
@@ -96,12 +101,17 @@ class XinsiweiCodec:
         )
         frame[10] = self._encode_voltage_mask(status)
         frame[11] = self._xor_checksum(frame[:11])
+        return frame
 
+    def _encode_xinsiwei_wire_frame(self, payload: List[int]) -> List[int]:
+        """按原算法变换数据并计算线上的异或校验，不原地修改输入。"""
+        frame = list(payload)
+        frame[11] = self._xor_checksum(frame[:11])
         plus_code = self.xinsiwei_pluscode_encrypt(frame)
-        for index in (3, 4, 5, 7, 8, 9, 10):
+        for index in PLUSCODE_BYTE_OFFSETS:
             frame[index] = (frame[index] + plus_code) & 0xFF
         frame[11] = self._xor_checksum(frame[:11])
-        return True, frame, ""
+        return frame
 
     def _encode_xinsiwei_status1(self, status: StatusBits) -> int:
         """处理本协议数据，保持原有字段编码、校验和调用行为。"""

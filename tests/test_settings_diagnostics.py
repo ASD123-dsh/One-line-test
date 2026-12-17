@@ -19,7 +19,7 @@ from app_settings import SettingsStore, read_config, validate_config, write_conf
 from diagnostics import diagnostic_report
 from gui.main_window import MainWindow
 from gui.protocol_ui_registry import PROTOCOL_UI_SPECS
-from protocol.definitions import PROTOCOL_BATTERY_SINGLE_WIRE, PROTOCOL_DEFINITIONS, PROTOCOL_XINRI
+from protocol.definitions import PROTOCOL_BATTERY_SINGLE_WIRE, PROTOCOL_DEFINITIONS, PROTOCOL_RUILUN, PROTOCOL_XINRI, PROTOCOL_YADEA
 from protocol.protocol_handler import PresetScenarios
 from serial_comm.serial_manager import SerialPortDetector
 
@@ -129,16 +129,23 @@ class SettingsWindowTests(unittest.TestCase):
         self.addCleanup(self.window.close)
 
     def test_all_protocol_configuration_round_trips(self):
-        """18 个协议的正常、数据自定义、全部自定义模式恢复后帧保持一致。"""
+        """所有协议在各自可选模式下导出和恢复后，帧保持一致。"""
         for protocol in PROTOCOL_DEFINITIONS:
             with self.subTest(protocol=protocol):
                 self.window.on_protocol_changed(protocol)
                 for scenario in (0, 3, 4):
-                    self.window.scenario_group.button(scenario).click()
+                    if scenario == 4:
+                        raw = self.window.frame_preview.frame_snapshot(protocol)
+                        raw[-1] ^= 0x01
+                        self.window.set_original_frame(raw)
+                    else:
+                        self.window.scenario_group.button(scenario).click()
                     data = self.window.capture_configuration()
+                    self.assertEqual(data["scenario_id"], scenario)
                     state = self.window.get_current_status_from_ui()
                     before = self.window.generate_protocol_frame_for_preview(state)
                     self.window.apply_configuration(data)
+                    self.assertEqual(self.window.protocol_combo.currentText(), protocol)
                     after = self.window.generate_protocol_frame_for_preview(self.window.get_current_status_from_ui())
                     self.assertEqual(before, after)
                     self.assertFalse(self.window.serial_manager.is_connected)
@@ -166,6 +173,27 @@ class SettingsWindowTests(unittest.TestCase):
         restored = MainWindow(settings_store=self.window.settings_store)
         self.addCleanup(restored.close)
         self.assertEqual(restored.interval_spin.value(), 10)
+        self.assertFalse(restored.serial_manager.is_connected)
+
+    def test_remembered_protocol_matches_selector_and_can_switch_to_ruilun(self):
+        """启动恢复雅迪时同步下拉框，随后选瑞轮能进入合并后的帧配置。"""
+        saved = sample_config()
+        saved.update(remember=True, protocol=PROTOCOL_YADEA,
+                     status=asdict(PresetScenarios.yadea_normal_running()))
+        store = SettingsStore()
+        store.save(saved)
+        restored = MainWindow(settings_store=store)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.current_protocol, PROTOCOL_YADEA)
+        self.assertEqual(restored.protocol_combo.currentText(), PROTOCOL_YADEA)
+        self.assertIsNone(restored.scenario_group.button(4))
+        self.assertTrue(restored.frame_config_btn.isEnabled())
+
+        restored.protocol_combo.setCurrentText(PROTOCOL_RUILUN)
+        restored.custom_radio.click()
+        self.assertEqual(restored.current_protocol, PROTOCOL_RUILUN)
+        self.assertIsNone(restored.scenario_group.button(4))
+        self.assertTrue(restored.frame_config_btn.isEnabled())
         self.assertFalse(restored.serial_manager.is_connected)
 
     def test_each_registered_writer_exists(self):

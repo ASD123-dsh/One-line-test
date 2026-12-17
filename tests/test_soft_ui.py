@@ -204,16 +204,16 @@ class SoftWindowTests(unittest.TestCase):
                 self.assertEqual(window.frame_preview.hex_text.text(), " ".join(f"{value:02X}" for value in frame))
                 self.assertEqual(window.current_frame_text.toPlainText(), window.protocol_handler.format_frame_display(frame))
 
-    def test_original_frame_editing_remains_only_custom_frame_path(self):
-        """原始帧模式不启用参数输入，表格和原格式同步且不擅自重算用户帧。"""
+    def test_original_frame_editing_and_parameters_share_one_custom_mode(self):
+        """原始帧与参数同时可用，表格不擅自重算用户帧。"""
         window = self.window
         window.protocol_combo.setCurrentText(PROTOCOL_LISHEN_BMS)
-        window.frame_custom_radio.click()
         raw = [0, 50, 48, 246, 0, 88]
         window.on_custom_frame_changed(raw)
         self.assertEqual(window.frame_preview.hex_text.text(), "00 32 30 F6 00 58")
         self.assertEqual(window.custom_frame_data, raw)
-        self.assertFalse(window.lishen_soc_spin.isEnabled())
+        self.assertTrue(window.lishen_soc_spin.isEnabled())
+        self.assertEqual(window.lishen_temperature_spin.value(), -10)
         self.assertTrue(window.frame_config_btn.isEnabled())
 
     def test_invalid_parameters_do_not_leave_old_preview_copyable(self):

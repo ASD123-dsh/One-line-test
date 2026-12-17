@@ -23,7 +23,7 @@ from app_info import APP_VERSION
 from app_settings import BAUD_RATES, MAX_PACKET_FRAMES
 from gui.protocol_ui_registry import get_protocol_ui_spec
 from gui.soft_theme import set_badge_tone
-from protocol.definitions import PROTOCOL_DEFINITIONS, PROTOCOL_XINGHENG_BMS
+from protocol.definitions import PROTOCOL_DEFINITIONS, PROTOCOL_RUILUN, PROTOCOL_XINGHENG_BMS
 from protocol.frame_utils import normalize_frame
 from protocol.models import StatusBits
 
@@ -465,7 +465,7 @@ class AiController(QObject):
 
     def _state(self):
         """读取与手动循环完全相同的当前帧状态。"""
-        return self.window.get_current_status_from_ui() if self.window.custom_radio.isChecked() else self.window.current_status
+        return self.window._active_status()
 
     def _idle(self, allow_own_cycle=False):
         """不能抢占手动循环或在途单帧，也不向现有工作线程再堆叠任务。"""
@@ -492,7 +492,7 @@ class AiController(QObject):
         return {"version": APP_VERSION, "enabled": self.server is not None,
                 "write_seconds_remaining": None if self._write_allowed else 0,
                 "write_authorized": self._write_allowed, "authorization_scope": "current_connection",
-                "protocol": self.window.current_protocol, "scenario_id": self.window.scenario_group.checkedId(),
+                "protocol": self.window.current_protocol, "scenario_id": self.window.configuration_scenario_id(),
                 "serial": self.manager.get_port_status(), "case": self._public_case(),
                 "hardware_result": "not_observed", "note": "写入完成不等于仪表接收、显示或单线物理时序通过"}
 
@@ -533,8 +533,6 @@ class AiController(QObject):
         """纯预览不消耗流水号，不改变UI参数，不接触串口。"""
         self._keys(arguments, ("parameters",))
         state, frame = self._candidate(arguments.get("parameters", {}))
-        if self.window.frame_custom_radio.isChecked() and not arguments.get("parameters"):
-            frame = list(self.window.custom_frame_data or [])
         return {"protocol": self.window.current_protocol, "bytes": frame,
                 "hex": " ".join(f"{value:02X}" for value in frame),
                 "descriptions": self.window.protocol_handler.get_byte_descriptions(self.window.current_protocol, state)}
@@ -568,14 +566,15 @@ class AiController(QObject):
         old_state, old_scenario = self._state(), self.window.scenario_group.checkedId()
         old_ui = self.window.get_current_status_from_ui()
         old_model = self.window.current_status
-        old_previous = self.window._previous_scenario_id
         old_tab = self.window.status_tabs.currentIndex()
-        old_custom = self.window.custom_frame_data
+        old_edit = self.window._frame_edit
         changed_format = state.xingheng_message_id != old_state.xingheng_message_id and self.window.current_protocol == PROTOCOL_XINGHENG_BMS
         if changed_format:
             self._stop_owned("format_changed", "cancelled")
         spec = get_protocol_ui_spec(self.window.current_protocol)
         try:
+            if changed_format:
+                self.window._frame_edit = None
             self._apply_state(state, spec)
             actual = self.window.get_current_status_from_ui()
             for name, value in arguments.get("parameters", {}).items():
@@ -586,12 +585,9 @@ class AiController(QObject):
             self._write_ui_state(old_ui, spec)
             self.window.current_status = old_model
             self.window.scenario_group.button(old_scenario).setChecked(True)
-            self.window._previous_scenario_id = old_previous
-            self.window.custom_frame_data = old_custom
-            self.window.status_tabs.set_editable(old_scenario == 3)
-            self.window.frame_config_btn.setEnabled(old_scenario == 4 and old_custom is not None)
+            self.window._frame_edit = old_edit
             self.window.status_tabs.setCurrentIndex(old_tab)
-            self.window._refresh_parameter_mode()
+            self.window._update_frame_edit_controls()
             self.window.update_current_frame_display()
             raise
         self.window.interval_spin.setValue(interval)
@@ -609,11 +605,14 @@ class AiController(QObject):
         # 只屏蔽输入信号；屏蔽QTabBar/QStackedWidget会让removeTab无法更新数量而卡住格式切换。
         inputs = (QAbstractButton, QAbstractSpinBox, QButtonGroup, QComboBox)
         blockers = [QSignalBlocker(item) for item in self.window.status_tabs.findChildren(QObject) if isinstance(item, inputs)]
+        was_syncing = self.window._syncing_frame
+        self.window._syncing_frame = True
         try:
             self.window.current_status = state
             getattr(self.window, spec.status_writer)()
         finally:
             blockers.clear()
+            self.window._syncing_frame = was_syncing
 
     def _op_set_raw_frame(self, arguments):
         """仅校验既有帧长和字节范围；保留故意错误的帧头和校验，便于原始测试。"""
@@ -623,9 +622,7 @@ class AiController(QObject):
             raise ControlError("BUSY", "请先停止固定包组")
         length = self.window.protocol_handler.get_protocol_frame_length(self.window.current_protocol, self._state())
         frame = normalize_frame(arguments["frame"], expected_length=length)
-        self.window.frame_custom_radio.setChecked(True)
-        self.window.on_scenario_changed()
-        self.window.on_custom_frame_changed(frame)
+        self.window.set_original_frame(frame)
         return self._op_preview({})
 
     def _op_connect(self, arguments):

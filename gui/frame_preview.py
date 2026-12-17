@@ -171,3 +171,9 @@ class FramePreview(QWidget):
         """只复制已经展示的字节，不再次编码、不推进序号，也不触发串口写入。"""
         if self._last_frame is not None:
             QApplication.clipboard().setText(self.hex_text.text())
+
+    def frame_snapshot(self, protocol):
+        """复制当前协议已显示的完整帧，供切换模式和包组收集使用。"""
+        if self._last_protocol != protocol or self._last_frame is None:
+            raise ValueError("当前没有可用的待发送帧，请检查帧配置")
+        return list(self._last_frame)

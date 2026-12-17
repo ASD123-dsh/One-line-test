@@ -13,3 +13,5 @@ VOLTAGE_OPTIONS = (
     ("voltage_96v", 0x80),
 )
 SXSY_P_GEAR_STATES = frozenset((0x00, 0x0D, 0x0E, 0x0F))
+XINSIWEI_DEVICE_CODE = 0x30
+PLUSCODE_BYTE_OFFSETS = (3, 4, 5, 7, 8, 9, 10)

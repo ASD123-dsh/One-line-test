@@ -17,6 +17,7 @@ from gui.main_window import MainWindow
 from gui.protocol_tabs import ProtocolTabs
 from gui.soft_theme import PALETTE
 from gui.ui_icons import button_icon, ui_icon
+from protocol.definitions import PROTOCOL_CHANGZHOU_XINSIWEI, PROTOCOL_YADEA
 from serial_comm.serial_manager import SerialManager, SerialPortDetector
 
 _APP = QApplication.instance() or QApplication([])
@@ -97,7 +98,7 @@ class IconWindowTests(unittest.TestCase):
 
     def test_four_button_icons_are_white_but_tools_icon_stays_dark(self):
         """只接入四个绿色按钮，浅色配置菜单的深色图标不被全局改白。"""
-        self.window.frame_custom_radio.click()
+        self.window.custom_radio.click()
         for button in (self.window.refresh_ports_btn, self.window.frame_config_btn, self.window.clear_history_btn, self.window.frame_preview.copy_button):
             with self.subTest(text=button.text()):
                 colors = opaque_colors(button.icon())
@@ -107,17 +108,23 @@ class IconWindowTests(unittest.TestCase):
 
     def test_all_three_parameter_modes_have_clean_rounded_corners(self):
         """预设预览、可编辑和原始帧编辑均无深色角落，标签文字保持原契约。"""
-        for radio, text in ((self.window.normal_radio, "预设预览"), (self.window.custom_radio, "可编辑"), (self.window.frame_custom_radio, "原始帧编辑")):
+        self.window.on_protocol_changed(PROTOCOL_YADEA)
+        for radio, text in ((self.window.normal_radio, "预设预览"), (self.window.custom_radio, "可编辑")):
             with self.subTest(text=text):
                 radio.click()
                 self.assertEqual(self.window.parameter_mode_label.text(), text)
                 self.assert_corner_background()
+        self.window.on_protocol_changed(PROTOCOL_CHANGZHOU_XINSIWEI)
+        self.window.set_original_frame([255] * 12)
+        self.assertEqual(self.window.parameter_mode_label.text(), "原始帧编辑")
+        self.assert_corner_background()
 
     def test_available_windows_and_fusion_styles_have_no_corner_baseline(self):
         """在本机可用的 Windows 与 Fusion 样式下检查角落，不依赖单一皮肤。"""
         original = _APP.style().objectName()
         self.addCleanup(lambda: _APP.setStyle(original))
-        self.window.frame_custom_radio.click()
+        self.window.on_protocol_changed(PROTOCOL_YADEA)
+        self.window.custom_radio.click()
         self.window.status_tabs.setCurrentIndex(3)
         for name in QStyleFactory.keys():
             if name.casefold() in ("windows", "windowsvista", "fusion"):
@@ -126,8 +133,9 @@ class IconWindowTests(unittest.TestCase):
                     self.assert_corner_background()
 
     def test_raw_frame_badge_stays_read_only_and_tab_browsing_keeps_configuration(self):
-        """状态标签不变成新按钮，原始帧仍通过原帧配置入口编辑。"""
-        self.window.frame_custom_radio.click()
+        """无法反解时保留原始入口，状态标签仍为只读。"""
+        self.window.on_protocol_changed(PROTOCOL_CHANGZHOU_XINSIWEI)
+        self.window.set_original_frame([255] * 12)
         before = self.window.capture_configuration()
         self.assertIsInstance(self.window.parameter_mode_label, QLabel)
         self.assertTrue(self.window.frame_config_btn.isEnabled())

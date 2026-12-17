@@ -688,7 +688,8 @@ class ProtocolHandlerTests(unittest.TestCase):
         self.assertTrue(success, error)
         self.assertEqual(frame, [31, 238, 15, 255, 255, 255, 249, 18, 52, 221, 16, 237, 111, 192, 81])
 
-    def test_yadea_frame_supports_percentage_current(self):
+    def test_yadea_frame_supports_current_percentage_and_70_percent_flag(self):
+        """雅迪 DATA5.D7 按规格置位，不影响其他数据位。"""
         status = StatusBits(protocol_name=PROTOCOL_YADEA)
         status.side_stand = True
         status.p_gear_protect = True
@@ -697,7 +698,6 @@ class ProtocolHandlerTests(unittest.TestCase):
         status.motor_running = True
         status.regen_charging = True
         status.speed_mode = 5
-        status.current_70_flag = True
         status.electronic_brake = True
         status.current_a = -2
         status.hall_count = 0x002A
@@ -708,6 +708,12 @@ class ProtocolHandlerTests(unittest.TestCase):
 
         self.assertTrue(success, error)
         self.assertEqual(frame, [8, 97, 10, 66, 201, 2, 254, 0, 42, 75, 60, 73])
+
+        status.current_70_flag = True
+        success, frame, error = self.handler.generate_frame_for_preview(status)
+
+        self.assertTrue(success, error)
+        self.assertEqual(frame, [8, 97, 10, 66, 201, 130, 254, 0, 42, 75, 60, 201])
 
     def test_youyibao_frame_uses_fixed_header_low_nibble_status1_and_percentage_fields(self):
         status = StatusBits(protocol_name=PROTOCOL_YOUYIBAO)

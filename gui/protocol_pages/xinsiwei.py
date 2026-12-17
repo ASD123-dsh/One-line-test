@@ -476,6 +476,13 @@ class XinsiweiPages:
             button = self.voltage_group.button(checked_index)
             if button is not None:
                 button.setChecked(True)
+        elif self._syncing_frame:
+            # 原始帧没有唯一的电压选择时，清除上一次的显示值。
+            checked = self.voltage_group.checkedButton()
+            if checked is not None:
+                self.voltage_group.setExclusive(False)
+                checked.setChecked(False)
+                self.voltage_group.setExclusive(True)
 
     def get_changzhou_xinsiwei_status_from_ui(self) -> StatusBits:
         """从UI获取常州新思维协议的Status位配置"""

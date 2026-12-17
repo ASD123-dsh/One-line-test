@@ -7,6 +7,7 @@ from protocol.protocol_handler import (
     PROTOCOL_FZ_SIF,
     PROTOCOL_HANGZHOU_ANXIAN,
     PROTOCOL_JINGXIAN,
+    PROTOCOL_RUILUN,
     PROTOCOL_SHENZHOUXING,
     PROTOCOL_SXSY,
     PROTOCOL_TAILING_Y34B,
@@ -259,6 +260,13 @@ class CommonProtocolBindings:
                     button.setChecked(True)
             elif self.current_protocol == PROTOCOL_DONGWEI_GTXH and hasattr(self, "voltage_default_rb"):
                 self.voltage_default_rb.setChecked(True)
+            elif self._syncing_frame or self.current_protocol == PROTOCOL_RUILUN:
+                # 原始帧的零电压位或多位值没有单选项，回填时清除旧选择。
+                checked = self.voltage_group.checkedButton()
+                if checked is not None:
+                    self.voltage_group.setExclusive(False)
+                    checked.setChecked(False)
+                    self.voltage_group.setExclusive(True)
         if getattr(self, "tailing_display_voltage_from_data_cb", None) is not None:
             self.tailing_display_voltage_from_data_cb.setChecked(
                 getattr(status, "tailing_display_voltage_from_data", False)

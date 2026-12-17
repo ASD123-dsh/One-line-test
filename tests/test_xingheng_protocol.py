@@ -206,11 +206,11 @@ class XinghengWindowTests(unittest.TestCase):
         self.select_kind(1)
         self.assertEqual(window.status_tabs.count(), 2)
         self.assertEqual(window.frame_preview.table.rowCount(), 20)
-        self.assertEqual(window._make_default_custom_frame()[9], 101)
+        self.assertEqual(window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)[9], 101)
         self.assertEqual(len(window.protocol_handler.get_byte_descriptions(PROTOCOL_XINGHENG_BMS, window.current_status)), 20)
         self.select_kind(0x3A)
-        self.assertEqual(window._make_default_custom_frame()[28], 0x12)
-        self.assertEqual(window._make_default_custom_frame()[3], 101)
+        frame = window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)
+        self.assertEqual((frame[28], frame[3]), (0x12, 101))
 
     def test_presets_keep_selected_message_and_match_readback(self):
         """切换场景不将公有格式强制退回3A，UI状态与实际编码一致。"""
@@ -227,9 +227,9 @@ class XinghengWindowTests(unittest.TestCase):
         for kind, length, soc_index in ((0x3A, 31, 3), (1, 20, 9)):
             self.select_kind(kind)
             self.window.xingheng_controls["soc_percent"].setValue(50.5)
-            self.window.frame_custom_radio.click()
-            self.assertEqual((len(self.window.custom_frame_data), self.window.custom_frame_data[soc_index]), (length, 101))
-            dialog = FrameConfigDialog(initial_frame=self.window.custom_frame_data, checksum_mode="sum")
+            frame = self.window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)
+            self.assertEqual((len(frame), frame[soc_index]), (length, 101))
+            dialog = FrameConfigDialog(initial_frame=frame, checksum_mode="sum")
             self.addCleanup(dialog.close)
             self.assertEqual(len(dialog.byte_editors), length)
             raw = [255] * length
@@ -243,7 +243,7 @@ class XinghengWindowTests(unittest.TestCase):
         realtime = list(REFERENCE)
         self.select_kind(1)
         window.xingheng_controls["soc_percent"].setValue(50.5)
-        public = window._make_default_custom_frame()
+        public = window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)
         window.packet_sequence_frames[PROTOCOL_XINGHENG_BMS] = [realtime, public]
         configuration = window.capture_configuration()
         with TemporaryDirectory() as directory:
@@ -269,7 +269,6 @@ class XinghengWindowTests(unittest.TestCase):
 
     def test_invalid_configuration_lengths_and_values_are_rejected(self):
         """合法原始坏校验可保存，未确认的32/33字节不能绕过配置校验。"""
-        self.window.frame_custom_radio.click()
         self.window.on_custom_frame_changed([255] * 31)
         configuration = self.window.capture_configuration()
         self.assertEqual(configuration["custom_frame"], [255] * 31)
@@ -284,7 +283,7 @@ class XinghengWindowTests(unittest.TestCase):
         """实际主窗口对话框入口按当前长度编辑，接受或取消均不丢另一格式包组。"""
         realtime = list(REFERENCE)
         self.select_kind(1)
-        public = self.window._make_default_custom_frame()
+        public = self.window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)
         self.window.packet_sequence_frames[PROTOCOL_XINGHENG_BMS] = [realtime, public]
         dialog = Mock()
         dialog.exec_.return_value = QDialog.Accepted
@@ -298,8 +297,7 @@ class XinghengWindowTests(unittest.TestCase):
         with patch("gui.main_window.PacketSequenceDialog", return_value=dialog):
             self.window.open_packet_sequence_config()
         self.assertEqual(self.window.packet_sequence_frames[PROTOCOL_XINGHENG_BMS], [realtime, public, public])
-        self.window.frame_custom_radio.click()
-        with patch("gui.main_window.FrameConfigDialog", return_value=dialog) as create:
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog", return_value=dialog) as create:
             self.window.open_frame_config()
         self.assertEqual(len(create.call_args.args[1]), 20)
         self.assertEqual(len(create.call_args.kwargs["byte_descriptions"]), 20)
@@ -355,7 +353,7 @@ class XinghengWindowTests(unittest.TestCase):
         """原始单帧和当前类型包组复用同一后台写入，另一类型不会混入循环。"""
         self.install_fake_port()
         self.select_kind(1)
-        public = self.window._make_default_custom_frame()
+        public = self.window.frame_preview.frame_snapshot(PROTOCOL_XINGHENG_BMS)
         self.window.packet_sequence_frames[PROTOCOL_XINGHENG_BMS] = [list(REFERENCE), public]
         self.window.interval_spin.setValue(5000)
         self.window.toggle_packet_sequence_send()
@@ -363,7 +361,6 @@ class XinghengWindowTests(unittest.TestCase):
         self.port.write.assert_called_once_with(bytes(public))
         self.assertEqual(self.window.active_send_mode, "sequence")
         self.window.toggle_packet_sequence_send()
-        self.window.frame_custom_radio.click()
         raw = [255] * 20
         self.window.on_custom_frame_changed(raw)
         self.window.toggle_cyclic_send()

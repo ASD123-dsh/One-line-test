@@ -10,5 +10,6 @@ from .lishen import LishenBmsPages
 from .xingheng import XinghengBmsPages
 from .xinsiwei import XinsiweiPages
 from .xinri import XinriPages
+from .frame_editing import FrameEditing
 from .common_forms import CommonProtocolForms
 from .common_bindings import CommonProtocolBindings

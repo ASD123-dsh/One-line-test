@@ -181,6 +181,9 @@ class FrameConfigDialog(QDialog):
         byte_descriptions: List[str] = None,
         dialog_title: str = None,
         checksum_mode: str = "xor",
+        *,
+        apply_on_edit: bool = True,
+        keep_checksum: bool = False,
     ):
         super().__init__(parent)
         frame_length = len(initial_frame) if initial_frame is not None else len(byte_descriptions or [])
@@ -192,6 +195,8 @@ class FrameConfigDialog(QDialog):
         self.byte_descriptions = byte_descriptions or self.default_byte_descriptions(frame_length)
         self.dialog_title = dialog_title or "协议帧详细配置"
         self.checksum_mode = checksum_mode
+        self.apply_on_edit = apply_on_edit
+        self.keep_checksum = keep_checksum
         self.byte_editors = []
 
         self.init_ui()
@@ -337,13 +342,17 @@ class FrameConfigDialog(QDialog):
         self.frame_data[byte_index] = new_value
 
         checksum_index = len(self.frame_data) - 1
-        if byte_index != checksum_index:
+        if byte_index == checksum_index and not self.apply_on_edit:
+            # 原始帧的手写校验不被后续修改覆盖；填回计算值可恢复自动校验。
+            self.keep_checksum = new_value != self.calculate_checksum(self.frame_data[:checksum_index])
+        elif byte_index != checksum_index and not self.keep_checksum:
             checksum = self.calculate_checksum(self.frame_data[:checksum_index])
             self.frame_data[checksum_index] = checksum
             self.byte_editors[checksum_index].set_value(checksum)
 
         self.update_frame_display()
-        self.frameChanged.emit(self.frame_data.copy())
+        if self.apply_on_edit:
+            self.frameChanged.emit(self.frame_data.copy())
 
     def update_frame_display(self):
         """更新帧显示。"""
@@ -368,6 +377,7 @@ class FrameConfigDialog(QDialog):
 
     def reset_frame(self):
         """重置帧数据。"""
+        self.keep_checksum = False
         self.frame_data = [0] * len(self.frame_data)
         for editor in self.byte_editors:
             editor.set_value(0)

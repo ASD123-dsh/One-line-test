@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QDialog, QLabel
 from PyQt5.QtCore import QSignalBlocker
 from PyQt5.QtTest import QTest
 
@@ -14,12 +14,15 @@ from app_settings import SettingsStore
 from protocol.protocol_handler import (
     PROTOCOL_BATTERY_SINGLE_WIRE,
     PROTOCOL_CHANGZHOU_XINSIWEI,
+    PROTOCOL_DONGWEI_GTXH,
     PROTOCOL_HANGZHOU_ANXIAN,
     PROTOCOL_JINGXIAN,
+    PROTOCOL_RUILUN,
     PROTOCOL_SHENZHOUXING,
     PROTOCOL_SXSY,
     PROTOCOL_XINCHI,
     PROTOCOL_XINRI,
+    PROTOCOL_YADEA,
     SUPPORTED_PROTOCOLS,
     StatusBits,
 )
@@ -218,7 +221,7 @@ class MainWindowSxsyTests(unittest.TestCase):
 
 
 class MainWindowProtocolSwitchTests(unittest.TestCase):
-    """验证协议切换安全性及新日规格字段映射。"""
+    """验证协议切换安全性及规格字段映射。"""
 
     def setUp(self):
         detector_patch = patch.object(SerialPortDetector, "start_detection", autospec=True)
@@ -255,6 +258,7 @@ class MainWindowProtocolSwitchTests(unittest.TestCase):
 
         self.assertEqual(self.window.distance_mode_cb.text(), "P档 (D3)")
         self.assertEqual(self.window.speed_alarm_cb.text(), "低压报警 (D2)")
+        self.assertEqual(self.window.one_key_enable_cb.text(), "一键修复指示 (D6)")
         self.assertFalse(self.window.p_gear_protect_cb.isEnabled())
         self.assertFalse(self.window.motor_running_cb.isEnabled())
         self.assertFalse(self.window.controller_protect_cb.isEnabled())
@@ -262,6 +266,30 @@ class MainWindowProtocolSwitchTests(unittest.TestCase):
         self.assertFalse(hasattr(self.window, "soc_spin"))
         self.assertEqual(self.window.current_spin.minimum(), 0.0)
         self.assertEqual(self.window.current_spin.maximum(), 51.0)
+
+    def test_combined_speed_mode_hides_unused_high_bit_checkbox(self):
+        """三个协议统一用档位值控制 D7，不影响瑞轮独立的四档开关。"""
+        window = self.window
+        for protocol in (PROTOCOL_YADEA, PROTOCOL_JINGXIAN, PROTOCOL_DONGWEI_GTXH):
+            with self.subTest(protocol=protocol):
+                window.on_protocol_changed(protocol)
+                window.custom_radio.click()
+                self.assertTrue(window.gear_four_cb.isHidden())
+                self.assertFalse(window.gear_four_cb.isEnabled())
+                self.assertEqual(window.speed_mode_spin.maximum(), 7)
+
+                window.speed_mode_spin.setValue(1)
+                expected = bytearray.fromhex(window.frame_preview.hex_text.text())
+                window.speed_mode_spin.setValue(5)
+                # 精显两个预览使用同一流水号，加扰后的字节也只翻转最高位。
+                expected[4] ^= 0x80
+                expected[-1] ^= 0x80
+                self.assertEqual(bytes.fromhex(window.frame_preview.hex_text.text()), expected)
+
+        window.on_protocol_changed(PROTOCOL_RUILUN)
+        window.custom_radio.click()
+        self.assertFalse(window.gear_four_cb.isHidden())
+        self.assertTrue(window.gear_four_cb.isEnabled())
 
     def test_xinri_ui_round_trip_matches_protocol_bytes(self):
         self.window.on_protocol_changed(PROTOCOL_XINRI)
@@ -310,16 +338,19 @@ class MainWindowProtocolSwitchTests(unittest.TestCase):
     def test_send_history_has_bounded_document(self):
         self.assertEqual(self.window.history_text.document().maximumBlockCount(), 10000)
 
-    def test_default_custom_frame_does_not_hide_generation_failure_as_zero_frame(self):
+    def test_frame_editor_does_not_hide_generation_failure_as_zero_frame(self):
+        self.window.custom_radio.click()
         self.window.protocol_handler.generate_frame_for_preview = Mock(
             return_value=(False, [], "规格字段无效")
         )
-
-        with self.assertRaisesRegex(ValueError, "规格字段无效"):
-            self.window._make_default_custom_frame()
+        self.window.update_current_frame_display()
+        with patch("gui.protocol_pages.frame_editing.QMessageBox.warning") as warning:
+            self.window.frame_config_btn.click()
+        warning.assert_called_once()
+        self.assertIsNone(self.window.custom_frame_data)
 
     def test_battery_single_wire_generated_paths_use_nonzero_test_defaults(self):
-        """验证数据自定义预览、发送及全自定义和包组初始帧使用同一测试数据。"""
+        """验证数据自定义预览、发送和帧配置使用同一测试数据。"""
         self.window.on_protocol_changed(PROTOCOL_BATTERY_SINGLE_WIRE)
         self.window.custom_radio.click()
         self.window.battery_single_wire_soc_spin.setValue(80)
@@ -329,20 +360,101 @@ class MainWindowProtocolSwitchTests(unittest.TestCase):
         self.assertIn(
             "00 50 01 01 01 53", self.window.current_frame_text.toPlainText()
         )
-        self.assertEqual(self.window._make_default_custom_frame(), expected_frame)
+        self.assertEqual(self.window.frame_preview.frame_snapshot(PROTOCOL_BATTERY_SINGLE_WIRE), expected_frame)
         self.assertEqual(self.window._get_packet_sequence_frames(), [expected_frame])
         self.window.serial_manager.send_single_frame = Mock(return_value=(True, ""))
         self.window.send_single_frame()
         self.window.serial_manager.send_single_frame.assert_called_once_with(
             expected_frame, send_mode="uart"
         )
-        self.window.frame_custom_radio.click()
-        self.assertEqual(self.window.custom_frame_data, expected_frame)
+        def inspect_dialog(dialog):
+            self.assertEqual(dialog.get_frame_data(), expected_frame)
+            return QDialog.Accepted
+
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog.exec_", new=inspect_dialog):
+            self.window.frame_config_btn.click()
+        self.assertIsNone(self.window.custom_frame_data)
+
+    def test_ruilun_frame_config_syncs_both_ways_and_cancel_discards_draft(self):
+        """打开的帧来自当前状态，应用与确认回填，取消不提交剩余草稿。"""
+        window = self.window
+        self.assertIsNone(window.scenario_group.button(4))
+        self.assertFalse(window.frame_config_btn.isEnabled())
+        window.custom_radio.click()
+        self.assertTrue(window.frame_config_btn.isEnabled())
+        window.speed_alarm_cb.setChecked(True)
+        window.controller_protect_cb.setChecked(True)
+        before = window.frame_preview.frame_snapshot(PROTOCOL_RUILUN)
+
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog.exec_", return_value=QDialog.Accepted):
+            window.frame_config_btn.click()
+        self.assertEqual(window.configuration_scenario_id(), 3)
+
+        def edit_and_cancel(dialog):
+            self.assertEqual(dialog.get_frame_data(), before)
+            dialog.byte_editors[4].bit_checkboxes[3].setChecked(False)
+            self.assertTrue(window.controller_protect_cb.isChecked())
+            dialog.apply_btn.click()
+            self.assertFalse(window.controller_protect_cb.isChecked())
+            self.assertTrue(window.speed_alarm_cb.isChecked())
+            dialog.byte_editors[2].bit_checkboxes[7].setChecked(True)
+            dialog.cancel_btn.click()
+            return dialog.result()
+
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog.exec_", new=edit_and_cancel):
+            window.frame_config_btn.click()
+        self.assertFalse(window.tcs_status_cb.isChecked())
+        self.assertEqual(window.frame_preview.frame_snapshot(PROTOCOL_RUILUN)[4], before[4] & ~0x10)
+
+        def edit_and_confirm(dialog):
+            dialog.byte_editors[2].bit_checkboxes[7].setChecked(True)
+            dialog.ok_btn.click()
+            return dialog.result()
+
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog.exec_", new=edit_and_confirm):
+            window.frame_config_btn.click()
+        self.assertTrue(window.tcs_status_cb.isChecked())
+        self.assertTrue(window.custom_radio.isChecked())
+        self.assertEqual(window.frame_preview.frame_snapshot(PROTOCOL_RUILUN)[2] & 0x05, 0x05)
+        window.controller_protect_cb.setChecked(True)
+        applied = window.frame_preview.frame_snapshot(PROTOCOL_RUILUN)
+        self.assertEqual(applied[4], before[4])
+        self.assertEqual(applied[-1], before[-1] ^ 0x01)
+
+    def test_ruilun_imports_existing_raw_configuration_and_preserves_unmapped_bytes(self):
+        """旧场景4还原为瑞轮数据自定义，并保留无对应控件的原始值。"""
+        window = self.window
+        config = window.capture_configuration()
+        raw = [0x09, 0x70, 0xA5, 0x88, 0x51, 0x11, 0xF4, 0x01, 0xF4, 0xDC, 0x03, 0xFF]
+        window.apply_configuration({**config, "scenario_id": 4, "custom_frame": raw})
+        self.assertTrue(window.custom_radio.isChecked())
+        self.assertTrue(window.controller_protect_cb.isChecked())
+        self.assertTrue(window.under_voltage_cb.isChecked())
+        self.assertTrue(window.tcs_status_cb.isChecked())
+        self.assertEqual(window.current_spin.value(), -12)
+        self.assertEqual(window.hall_count_spin.value(), 500)
+        self.assertEqual(window.soc_spin.value(), 92)
+        self.assertEqual(window.voltage_group.checkedId(), -1)
+
+        window.controller_protect_cb.setChecked(False)
+        raw[4] &= ~0x10
+        self.assertEqual(window.frame_preview.frame_snapshot(PROTOCOL_RUILUN), raw)
+        saved = window.capture_configuration()
+        self.assertEqual(saved["scenario_id"], 4)
+        self.assertEqual(saved["custom_frame"], raw)
+        window.apply_configuration(saved)
+        self.assertEqual(window.frame_preview.frame_snapshot(PROTOCOL_RUILUN), raw)
+        self.assertFalse(window.controller_protect_cb.isChecked())
+
+        window.on_protocol_changed(PROTOCOL_BATTERY_SINGLE_WIRE)
+        self.assertFalse(window.frame_config_btn.isEnabled())
+        self.assertIsNone(window.custom_frame_data)
+        window.custom_radio.click()
+        self.assertTrue(window.frame_config_btn.isEnabled())
 
     def test_battery_single_wire_preserves_explicit_custom_frames(self):
         """验证手动自定义帧和已有包组不会被新的默认字节覆盖。"""
         self.window.on_protocol_changed(PROTOCOL_BATTERY_SINGLE_WIRE)
-        self.window.frame_custom_radio.click()
         original_frame = [0, 80, 0, 0, 0, 80]
         self.window.on_custom_frame_changed(original_frame)
         self.window.packet_sequence_frames[PROTOCOL_BATTERY_SINGLE_WIRE] = [
@@ -470,10 +582,82 @@ class MainWindowLiveCyclicTests(unittest.TestCase):
             checksum ^= value
         self.assertEqual(frame[-1], checksum)
 
-    def test_applied_full_custom_frame_changes_next_cyclic_write(self):
-        """验证全部自定义模式已应用的帧直接生效，不被自动编码覆盖。"""
+    def test_yadea_current_flag_updates_next_cyclic_frame(self):
+        """雅迪 70% 电流标志默认关闭，循环中只改变 DATA5.D7 和异或校验。"""
+        window = self.window
+        window.on_protocol_changed(PROTOCOL_YADEA)
+        flag = window.current_70_flag_cb
+        self.assertEqual(flag.text(), "70%电流标志 (D7)")
+        self.assertFalse(flag.isEnabled())
+        window.custom_radio.click()
+        self.assertTrue(flag.isEnabled())
+        self.assertFalse(flag.isChecked())
+        window.toggle_cyclic_send()
+        self.emit_tick()
+        base = self.serial_port.write.call_args.args[0]
+        self.assertFalse(base[5] & 0x80)
+
+        for checked in (True, False):
+            with self.subTest(checked=checked):
+                flag.click()
+                self.assertEqual(window.get_current_status_from_ui().current_70_flag, checked)
+                expected = bytearray(base)
+                if checked:
+                    expected[5] |= 0x80
+                    expected[-1] ^= 0x80
+                self.assertEqual(bytes.fromhex(window.frame_preview.hex_text.text()), expected)
+                self.emit_tick()
+                self.serial_port.write.assert_called_with(bytes(expected))
+                self.assertTrue(self.manager.is_cyclic_sending())
+
+    def test_ruilun_hill_parking_and_tcs_display_update_next_frame(self):
+        """瑞轮定制显示位沿用原绑定，切换时只更新 DATA2 指定位和异或校验。"""
+        window = self.window
+        window.on_protocol_changed(PROTOCOL_RUILUN)
+        hill_parking = window.speed_alarm_cb
+        tcs_display = window.tcs_status_cb
+        self.assertEqual(hill_parking.text(), "坡道驻车 / 超速提示音 (D2)")
+        self.assertEqual(tcs_display.text(), "TCS显示 (D0)")
+        self.assertFalse(hill_parking.isEnabled())
+        self.assertFalse(tcs_display.isEnabled())
+
+        window.custom_radio.click()
+        self.assertTrue(hill_parking.isEnabled())
+        self.assertTrue(tcs_display.isEnabled())
+        window.p_gear_protect_cb.setChecked(True)
+        window.toggle_cyclic_send()
+        self.emit_tick()
+        original = self.serial_port.write.call_args.args[0]
+        self.assertEqual(len(original), 12)
+        self.assertEqual(original[:3], bytes([0x08, 0x61, 0x02]))
+
+        display_cases = (
+            (True, False, 0x04),
+            (False, True, 0x01),
+            (True, True, 0x05),
+            (False, False, 0x00),
+        )
+        for parking, tcs, mask in display_cases:
+            with self.subTest(parking=parking, tcs=tcs):
+                hill_parking.setChecked(parking)
+                tcs_display.setChecked(tcs)
+                status = window.get_current_status_from_ui()
+                self.assertEqual((status.speed_alarm, status.tcs_status), (parking, tcs))
+
+                expected = bytearray(original)
+                expected[2] |= mask
+                expected[-1] ^= mask
+                preview = bytes.fromhex(window.frame_preview.hex_text.text())
+                self.assertEqual(preview, bytes(expected))
+
+                self.emit_tick()
+                self.serial_port.write.assert_called_with(bytes(expected))
+                self.assertTrue(self.manager.is_cyclic_sending())
+
+    def test_applied_raw_frame_changes_next_cyclic_write(self):
+        """原始帧和后续表单编辑都从下一次循环写入生效。"""
         self.window.on_protocol_changed(PROTOCOL_BATTERY_SINGLE_WIRE)
-        self.window.frame_custom_radio.click()
+        self.window.custom_radio.click()
         self.window.toggle_cyclic_send()
         self.emit_tick()
         custom_frame = [0, 55, 5, 6, 7, 73]
@@ -482,6 +666,40 @@ class MainWindowLiveCyclicTests(unittest.TestCase):
         self.emit_tick()
 
         self.serial_port.write.assert_called_with(bytes(custom_frame))
+        self.assertTrue(self.manager.is_cyclic_sending())
+        self.assertEqual(self.window.battery_single_wire_soc_spin.value(), 55)
+        self.window.battery_single_wire_soc_spin.setValue(56)
+        self.emit_tick()
+        self.serial_port.write.assert_called_with(bytes([0, 56, 5, 6, 7, 74]))
+
+    def test_ruilun_manual_checksum_and_status_edits_reach_next_write(self):
+        """编辑时不提前写入，应用后使用手工校验，后续勾选保留原始位。"""
+        window = self.window
+        window.custom_radio.click()
+        window.toggle_cyclic_send()
+        self.emit_tick()
+        initial = self.serial_port.write.call_args.args[0]
+
+        def edit(dialog):
+            dialog.byte_editors[11].hex_edit.setText("FE")
+            dialog.byte_editors[2].hex_edit.setText("A5")
+            self.emit_tick()
+            self.serial_port.write.assert_called_with(initial)
+            dialog.ok_btn.click()
+            return dialog.result()
+
+        with patch("gui.protocol_pages.frame_editing.FrameConfigDialog.exec_", new=edit):
+            window.frame_config_btn.click()
+        self.assertTrue(window.tcs_status_cb.isChecked())
+        self.emit_tick()
+        expected = bytearray(initial)
+        expected[2] = 0xA5
+        expected[11] = 0xFE
+        self.serial_port.write.assert_called_with(bytes(expected))
+        window.tcs_status_cb.setChecked(False)
+        self.emit_tick()
+        expected[2] = 0xA4
+        self.serial_port.write.assert_called_with(bytes(expected))
         self.assertTrue(self.manager.is_cyclic_sending())
 
     def test_preset_switch_changes_next_frame_while_sending(self):

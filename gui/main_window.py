@@ -50,7 +50,6 @@ from protocol.definitions import DEFAULT_PROTOCOL_DEFINITION, PROTOCOL_DEFINITIO
 from gui.feedback_dialog import FeedbackDialog
 from gui.protocol_ui_registry import get_protocol_ui_spec
 from serial_comm.serial_manager import SerialManager, SerialPortDetector
-from gui.frame_config_dialog import FrameConfigDialog
 from gui.packet_sequence_dialog import PacketSequenceDialog
 from licensing.activation import ActivationService
 from app_info import APP_NAME, APP_VERSION, PROTOCOL_VERSION
@@ -80,6 +79,7 @@ from gui.protocol_pages import (
     XinghengBmsPages,
     XinsiweiPages,
     XinriPages,
+    FrameEditing,
     CommonProtocolForms,
     CommonProtocolBindings,
 )
@@ -95,6 +95,7 @@ class MainWindow(
     XinghengBmsPages,
     XinsiweiPages,
     XinriPages,
+    FrameEditing,
     CommonProtocolForms,
     CommonProtocolBindings,
     SettingsPanel,
@@ -122,9 +123,9 @@ class MainWindow(
         self.current_status = StatusBits()
         self.current_protocol = PROTOCOL_RUILUN  # 默认协议
         self.custom_scenarios = {}  # 自定义场景存储
-        self.custom_frame_data = None  # 全部自定义模式的帧数据
+        self._frame_edit = None
+        self._syncing_frame = False
         self.frame_config_dialog = None  # 帧配置窗口
-        self._previous_scenario_id = 0  # 初始场景ID（正常运行）
 
         # 性能优化相关
         self.pending_history_updates = []  # 待更新的历史记录缓冲
@@ -561,10 +562,6 @@ class MainWindow(
         self.scenario_group.addButton(self.custom_radio, 3)
         preset_layout.addWidget(self.custom_radio)
 
-        self.frame_custom_radio = QRadioButton("全部自定义")
-        self.scenario_group.addButton(self.frame_custom_radio, 4)
-        preset_layout.addWidget(self.frame_custom_radio)
-
         layout.addLayout(preset_layout)
         frame_layout = QHBoxLayout()
         frame_layout.addStretch()
@@ -609,16 +606,17 @@ class MainWindow(
         index = self.status_tabs.currentIndex()
         page = self.status_tabs.tabText(index) if index >= 0 else ""
         self.parameter_page_label.setText("参数页：" + page)
-        if scenario == 3:
-            self.parameter_mode_label.setText("可编辑")
-            self.parameter_mode_label.set_icon("edit")
-            set_badge_tone(self.parameter_mode_label, "ready")
-            hint = "参数修改将用于后续发送帧"
-        elif scenario == 4:
+        edit = self._frame_edit if scenario == 3 else None
+        if edit is not None and edit.payload is None:
             self.parameter_mode_label.setText("原始帧编辑")
             self.parameter_mode_label.set_icon("file")
             set_badge_tone(self.parameter_mode_label, "muted")
-            hint = "请点击帧配置修改原始字节"
+            hint = edit.notice()
+        elif scenario == 3:
+            self.parameter_mode_label.setText("可编辑")
+            self.parameter_mode_label.set_icon("edit")
+            set_badge_tone(self.parameter_mode_label, "ready")
+            hint = (edit.notice() or "已应用原始帧，保留手工字节") if edit else "参数修改将用于后续发送帧"
         else:
             self.parameter_mode_label.setText("预设预览")
             self.parameter_mode_label.set_icon("eye")
@@ -626,6 +624,7 @@ class MainWindow(
             hint = "切换数据自定义后可编辑"
         if hasattr(self, "parameter_hint"):
             self.parameter_hint.setText(hint)
+        self.parameter_mode_label.setToolTip(hint)
         sections = {"Status1": "运行指示", "Status2": "故障状态", "Status3": "运行状态", "Status4": "功能状态", "Status5-9": "运行数据"}
         title = sections.get(page, "状态参数") + " · " + page
         self.status_tabs.set_page_context(title, hint)
@@ -1043,7 +1042,7 @@ class MainWindow(
             set_badge_tone(self.send_status, "muted")
 
         self.current_protocol = protocol_name
-        self.custom_frame_data = None
+        self._frame_edit = None
         self.apply_send_interval_constraints()
 
         # 协议界面入口由注册表统一路由，新增协议不再扩展条件分支。
@@ -1222,35 +1221,11 @@ class MainWindow(
 
     @pyqtSlot()
     def on_scenario_changed(self):
-        """场景选择变化"""
+        """预设恢复正常组帧；数据自定义同时开放参数和帧配置。"""
         scenario_id = self.scenario_group.checkedId()
-        previous_scenario = getattr(self, '_previous_scenario_id', None)
-
-        if scenario_id == 3:  # 数据自定义场景
-            self.status_tabs.set_editable(True)
-            self.frame_config_btn.setEnabled(False)
-        elif scenario_id == 4:  # 全部自定义场景
-            self.status_tabs.set_editable(False)
-            self.frame_config_btn.setEnabled(True)
-
-            frame_length = self.protocol_handler.get_protocol_frame_length(self.current_protocol, self.current_status)
-            needs_default_frame = (
-                previous_scenario == 3
-                or self.custom_frame_data is None
-                or len(self.custom_frame_data) != frame_length
-            )
-            if needs_default_frame:
-                try:
-                    self.custom_frame_data = self._make_default_custom_frame()
-                except ValueError as exc:
-                    self.custom_frame_data = None
-                    self.frame_config_btn.setEnabled(False)
-                    QMessageBox.critical(self, "帧生成失败", str(exc))
-                    return
-        else:
-            self.status_tabs.set_editable(False)
-            self.frame_config_btn.setEnabled(False)
-
+        if scenario_id != 3:
+            # 预设不能继续继承手改的帧头、流水号或校验。
+            self._frame_edit = None
             try:
                 ui_spec = get_protocol_ui_spec(self.current_protocol)
             except ValueError as exc:
@@ -1259,9 +1234,7 @@ class MainWindow(
 
             getattr(self, ui_spec.preset_loader)(scenario_id)
 
-        # 记录当前场景ID，用于下次切换时判断
-        self._previous_scenario_id = scenario_id
-        self._refresh_parameter_mode()
+        self._update_frame_edit_controls()
         self.update_current_frame_display()
 
     def load_ruilun_preset_scenario(self, scenario_id):
@@ -1433,58 +1406,31 @@ class MainWindow(
         return getattr(self, ui_spec.status_reader)()
 
     def generate_protocol_frame(self, status):
-        """
-        根据当前协议类型生成协议帧（用于实际发送，会递增序号）
-
-        Args:
-            status: StatusBits对象
-
-        Returns:
-            (success, frame_data, error_message)
-        """
-        # 统一使用StatusBits对象和generate_frame方法
+        """实际发送时，自动帧递增序号；原始帧沿用手工设置的序号。"""
+        edit = self._edit_for_status(status)
+        if edit is not None:
+            return self._frame_from_edit(edit, status, remember=True)
         return self.protocol_handler.generate_frame(status)
 
-    def generate_protocol_frame_for_preview(self, status):
-        """
-        根据当前协议类型生成协议帧（用于预览显示，不递增序号）
-
-        Args:
-            status: StatusBits对象
-
-        Returns:
-            (success, frame_data, error_message)
-        """
-        # 使用预览专用的帧生成方法
+    def generate_protocol_frame_for_preview(self, status, *, remember_edits=False):
+        """预览不消耗流水号；MCP 试算参数时也不改动原始帧。"""
+        edit = self._edit_for_status(status)
+        if edit is not None:
+            return self._frame_from_edit(edit, status, remember=remember_edits)
         return self.protocol_handler.generate_frame_for_preview(status)
 
     def update_current_frame_display(self):
-        """更新当前帧数据显示（使用预览方法，不影响流水号）"""
-        # 检查当前模式
-        if self.frame_custom_radio.isChecked():
-            # 全部自定义模式 - 使用自定义帧数据
-            if self.custom_frame_data is not None:
-                self._display_frame_snapshot(self.custom_frame_data)
-            else:
-                self.current_frame_text.setPlainText("请配置自定义帧数据")
-                self.frame_preview.show_error("请配置自定义帧数据")
+        """使用待发送数据更新右侧预览，回填表单时忽略中间信号。"""
+        if self._syncing_frame:
+            return
+        success, frame_data, error = self.generate_protocol_frame_for_preview(
+            self._active_status(), remember_edits=True,
+        )
+        if success:
+            self._display_frame_snapshot(frame_data)
         else:
-            # 数据自定义或预设模式 - 使用Status生成帧数据（预览模式）
-            # 获取当前Status配置
-            if self.custom_radio.isChecked():
-                status = self.get_current_status_from_ui()
-            else:
-                status = self.current_status
-
-            # 生成协议帧（使用预览方法，不递增序号）
-            success, frame_data, error_msg = self.generate_protocol_frame_for_preview(status)
-
-            if success:
-                # 格式化显示
-                self._display_frame_snapshot(frame_data)
-            else:
-                self.current_frame_text.setPlainText(f"帧生成失败: {error_msg}")
-                self.frame_preview.show_error(f"帧生成失败: {error_msg}")
+            self.current_frame_text.setPlainText(f"帧生成失败: {error}")
+            self.frame_preview.show_error(f"帧生成失败: {error}")
 
     def _display_frame_snapshot(self, frame_data):
         """将同一预览快照交给两种只读视图，保留原格式且不增加编码调用。"""
@@ -1499,27 +1445,11 @@ class MainWindow(
     def send_single_frame(self):
         """发送单帧数据"""
         self._before_manual_control()
-        # 检查当前模式并获取帧数据
-        if self.frame_custom_radio.isChecked():
-            # 全部自定义模式 - 使用自定义帧数据
-            if self.custom_frame_data is None:
-                QMessageBox.warning(self, "数据错误", "请先配置自定义帧数据")
-                return
-            frame_data = self.custom_frame_data
-        else:
-            # 数据自定义或预设模式 - 使用Status生成帧数据
-            # 获取当前Status配置
-            if self.custom_radio.isChecked():
-                status = self.get_current_status_from_ui()
-            else:
-                status = self.current_status
-
-            # 生成协议帧
-            success, frame_data, error_msg = self.generate_protocol_frame(status)
-
-            if not success:
-                QMessageBox.critical(self, "数据错误", error_msg)
-                return
+        try:
+            frame_data = self._get_current_cyclic_frame()
+        except ValueError as exc:
+            QMessageBox.critical(self, "数据错误", str(exc))
+            return
 
         # 发送数据
         send_mode = self.protocol_handler.get_protocol_send_mode(self.current_protocol)
@@ -1529,18 +1459,8 @@ class MainWindow(
             QMessageBox.critical(self, "发送失败", error_msg)
 
     def _get_current_cyclic_frame(self):
-        """在发送周期内读取当前场景和最新数据，生成一份实际发送帧。"""
-        if self.frame_custom_radio.isChecked():
-            if self.custom_frame_data is None:
-                raise ValueError("请先配置自定义帧数据")
-            return self.custom_frame_data.copy()
-
-        status = (
-            self.get_current_status_from_ui()
-            if self.custom_radio.isChecked()
-            else self.current_status
-        )
-        success, frame_data, error_msg = self.generate_protocol_frame(status)
+        """读取最新输入，为单次或当前发送周期独立生成一帧。"""
+        success, frame_data, error_msg = self.generate_protocol_frame(self._active_status())
         if not success:
             raise ValueError(error_msg or "生成当前协议帧失败")
         return frame_data
@@ -1558,33 +1478,15 @@ class MainWindow(
                 return
             # 停止循环发送
             self.serial_manager.stop_cyclic_send()
-            self.active_send_mode = None
-            self.packet_sequence_send_btn.setText("包组循环")
-            self.cyclic_send_btn.setText("循环发送")
+            self._reset_send_action_buttons()
             self.send_status.setText("就绪")
             set_badge_tone(self.send_status, "muted")
         else:
-            # 开始循环发送
-            # 检查当前模式并获取帧数据
-            if self.frame_custom_radio.isChecked():
-                # 全部自定义模式 - 使用自定义帧数据
-                if self.custom_frame_data is None:
-                    QMessageBox.warning(self, "数据错误", "请先配置自定义帧数据")
-                    return
-                frame_data = self.custom_frame_data
-            else:
-                # 数据自定义或预设模式 - 使用Status生成帧数据
-                if self.custom_radio.isChecked():
-                    status = self.get_current_status_from_ui()
-                else:
-                    status = self.current_status
-
-                # 启动时只做预览校验，实际发送周期再生成帧，避免提前消耗流水号。
-                success, frame_data, error_msg = self.generate_protocol_frame_for_preview(status)
-
-                if not success:
-                    QMessageBox.critical(self, "数据错误", error_msg)
-                    return
+            # 启动时只预览，实际发送周期再生成帧，避免提前消耗流水号。
+            success, frame_data, error_msg = self.generate_protocol_frame_for_preview(self._active_status())
+            if not success:
+                QMessageBox.critical(self, "数据错误", error_msg)
+                return
 
             # 开始循环发送
             interval_ms = self.interval_spin.value()
@@ -1766,69 +1668,15 @@ class MainWindow(
         self.pending_history_updates.clear()
 
     def _make_default_custom_frame(self):
-        """按当前协议和当前 UI 状态生成全自定义模式的初始帧。"""
-        frame_length = self.protocol_handler.get_protocol_frame_length(self.current_protocol, self.current_status)
-
-        status = self.current_status
-        if self.custom_radio.isChecked():
-            try:
-                status = self.get_current_status_from_ui()
-            except Exception as exc:
-                raise ValueError(f"读取当前协议配置失败：{exc}") from exc
-
-        try:
-            success, frame_data, error_msg = self.generate_protocol_frame_for_preview(status)
-        except Exception as exc:
-            raise ValueError(f"生成当前协议帧失败：{exc}") from exc
-
+        """兼容包组的原默认帧入口，使用当前自定义状态且不消耗流水号。"""
+        status = self._active_status()
+        success, frame, error = self.generate_protocol_frame_for_preview(status)
         if not success:
-            raise ValueError(error_msg or "生成当前协议帧失败")
-        if len(frame_data) != frame_length:
-            raise ValueError(
-                f"生成帧长度错误：期望 {frame_length} 字节，实际 {len(frame_data)} 字节"
-            )
-
-        return frame_data
-
-    @pyqtSlot()
-    def open_frame_config(self):
-        """打开帧配置窗口"""
-        frame_length = self.protocol_handler.get_protocol_frame_length(self.current_protocol, self.current_status)
-
-        if self.custom_frame_data is None or len(self.custom_frame_data) != frame_length:
-            try:
-                self.custom_frame_data = self._make_default_custom_frame()
-            except ValueError as exc:
-                QMessageBox.critical(self, "帧生成失败", str(exc))
-                return
-
-        byte_descriptions = self.protocol_handler.get_byte_descriptions(self.current_protocol, self.current_status)
-        self.frame_config_dialog = FrameConfigDialog(
-            self,
-            self.custom_frame_data,
-            byte_descriptions=byte_descriptions,
-            dialog_title=f"{self.current_protocol} 帧配置",
-            checksum_mode=self.protocol_handler.get_protocol_checksum_mode(self.current_protocol),
-        )
-        self.frame_config_dialog.frameChanged.connect(self.on_custom_frame_changed)
-
-        # 显示窗口
-        if self.frame_config_dialog.exec_() == QDialog.Accepted:
-            self.custom_frame_data = self.frame_config_dialog.get_frame_data()
-            self.update_current_frame_display()
-
-    @pyqtSlot(list)
-    def on_custom_frame_changed(self, frame_data):
-        """
-        处理自定义帧数据变化
-
-        Args:
-            frame_data: 新的帧数据列表
-        """
-        self.custom_frame_data = frame_data.copy()
-        # 如果当前处于全部自定义模式，立即更新显示
-        if self.frame_custom_radio.isChecked():
-            self.update_current_frame_display()
+            raise ValueError(error or "生成当前协议帧失败")
+        length = self.protocol_handler.get_protocol_frame_length(self.current_protocol, status)
+        if len(frame) != length:
+            raise ValueError(f"生成帧长度错误：期望 {length} 字节，实际 {len(frame)} 字节")
+        return frame
 
     def on_timing_warning(self, message):
         """显示非阻塞时序告警，不把允许设置 10ms 等同于硬件保证。"""

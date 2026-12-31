@@ -29,11 +29,11 @@ class PreparedUpdate:
     payload: Path
 
 
-def prepare_update(release, progress=None, cancelled=None):
+def prepare_update(release, progress=None, cancelled=None, *, status=None):
     """下载并验证 ZIP，出错或取消时清理本次独占的暂存目录。"""
     staging = create_staging_directory()
     try:
-        download_release(release, staging / "release.zip", progress, cancelled)
+        download_release(release, staging / "release.zip", progress, cancelled, status=status)
         payload = extract_package(
             staging / "release.zip", staging / "unpacked", release.version, cancelled
         )

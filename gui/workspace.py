@@ -192,15 +192,11 @@ class WorkspaceLayout:
             w.frame_row.insertWidget(1, w.frame_config_btn)
 
     def _place_send_buttons(self, modern):
-        """包组和单帧的按钮分别保留，进行中的停止操作不会收进菜单。"""
+        """两套布局沿用主窗口的发送按钮顺序：单次、循环在上，包组操作在下。"""
         w = self.window
         grid = w.send_group.layout()
         grid.setVerticalSpacing(12 if modern else 7)
         grid.setHorizontalSpacing(12 if modern else 8)
-        pairs = ((w.single_send_btn, w.cyclic_send_btn), (w.packet_sequence_btn, w.packet_sequence_send_btn))
-        for row, pair in enumerate(reversed(pairs) if modern else pairs, 1):
-            for column, button in enumerate(pair):
-                grid.addWidget(button, row, column)
         label = w.interval_row.itemAt(0).widget()
         label.setText("发送间隔" if modern else "发送间隔 (ms):")
         w.interval_spin.setFixedWidth(116 if modern else 175)

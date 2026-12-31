@@ -114,6 +114,29 @@ class WorkspaceTests(unittest.TestCase):
         w.change_layout("modern")
         self.assertEqual(w.frame_preview.frame_snapshot(PROTOCOL_YADEA)[4], start[4] ^ 0x20)
 
+    def test_send_buttons_keep_the_same_order_across_layouts_and_themes(self):
+        """新旧界面的单次、循环发送在上排，包组配置、包组循环在下排。"""
+        w = self.window
+        for theme in ("light", "dark"):
+            w.change_theme(theme)
+            for layout in ("modern", "classic", "modern"):
+                with self.subTest(theme=theme, layout=layout):
+                    w.change_layout(layout)
+                    _APP.processEvents()
+                    # 不同字体下加粗按钮可能略矮，按实际网格位置和间距验证，不依赖上边缘像素相等。
+                    grid = w.send_group.layout()
+                    self.assertIs(grid.itemAtPosition(1, 0).widget(), w.single_send_btn)
+                    self.assertIs(grid.itemAtPosition(1, 1).widget(), w.cyclic_send_btn)
+                    self.assertIs(grid.itemAtPosition(2, 0).widget(), w.packet_sequence_btn)
+                    self.assertIs(grid.itemAtPosition(2, 1).widget(), w.packet_sequence_send_btn)
+                    single = w.single_send_btn.geometry()
+                    cycle = w.cyclic_send_btn.geometry()
+                    config = w.packet_sequence_btn.geometry()
+                    group = w.packet_sequence_send_btn.geometry()
+                    self.assertLess(single.right(), cycle.left())
+                    self.assertLess(config.right(), group.left())
+                    self.assertLess(max(single.bottom(), cycle.bottom()), min(config.top(), group.top()))
+
     def test_small_screen_shows_controls_and_all_matrix_bytes(self):
         """星恒 31/20 字节自适应，切换详情或收放串口区不消费快照。"""
         w = self.window

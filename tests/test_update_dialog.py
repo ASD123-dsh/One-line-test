@@ -19,6 +19,7 @@ from gui.update_dialog import UpdateDialog, UpdateWorker
 from serial_comm.serial_manager import SerialPortDetector
 from updating.controller import PreparedUpdate
 from updating.package import create_staging_directory, discard_staging_directory
+from updating.releases import UpdateError
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -137,6 +138,50 @@ class UpdateDialogTests(unittest.TestCase):
             self.dialog._on_worker_finished()
         start_worker.assert_not_called()
         self.assertIn("最新版本", self.dialog.status_label.text())
+
+    def test_retry_status_and_failed_check_do_not_queue_download(self):
+        """重新检测时清空旧版本，检测失败不能显示已是最新版或开始下载。"""
+        self.dialog._on_release_found(self.release)
+        with patch.object(self.dialog, "_start_worker"):
+            self.dialog.start_check()
+        self.assertNotIn(self.release.version, self.dialog.version_label.text())
+        self.assertFalse(self.dialog.notes_text.toPlainText())
+        worker = UpdateWorker()
+        self.dialog._worker = worker
+        worker.network_status.connect(self.dialog._on_network_status)
+        worker.failed.connect(self.dialog._on_failure)
+
+        def unavailable(*, cancelled, status):
+            """模拟后台更新请求发出切换提示后仍无法连通。"""
+            self.assertFalse(cancelled())
+            status("切换到 GitHub 备用入口")
+            self.assertIn("备用入口", self.dialog.status_label.text())
+            raise UpdateError("连接超时")
+
+        with patch("gui.update_dialog.fetch_latest_release", side_effect=unavailable):
+            worker.run()
+        with patch.object(self.dialog, "_start_worker") as start:
+            self.dialog._on_worker_finished()
+        start.assert_not_called()
+        self.assertEqual(self.dialog.status_label.text(), "检测更新失败：连接超时")
+        self.assertTrue(self.dialog.check_btn.isEnabled())
+        self.assertFalse(self.dialog.install_btn.isEnabled())
+
+    def test_retry_does_not_reset_progress_or_allow_installation(self):
+        """断线重试时保留已写入进度；失败及取消均不能开放安装。"""
+        self.dialog._worker = Mock()
+        self.dialog._release = self.release
+        self.dialog._on_progress(50, 100)
+        self.dialog._on_network_status("正在续传")
+        self.assertEqual(self.dialog.progress_bar.value(), 50)
+        self.dialog._on_failure("连接超时")
+        self.assertIn("下载", self.dialog.status_label.text())
+        self.assertFalse(self.dialog.install_btn.isEnabled())
+        self.dialog.reject()
+        self.dialog._on_network_status("正在重试")
+        self.dialog._on_progress(60, 100)
+        self.assertIn("取消", self.dialog.status_label.text())
+        self.dialog._on_worker_finished()
 
     def test_ready_package_waits_for_explicit_confirmation(self):
         """下载校验完成不会立即退出或启动更新器，用户拒绝后可继续使用。"""

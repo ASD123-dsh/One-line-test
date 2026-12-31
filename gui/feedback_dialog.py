@@ -72,19 +72,21 @@ class FeedbackDialog(QDialog):
         layout.addWidget(qr_frame, 1)
         layout.addWidget(tip_label)
 
+        # 从设置页进入时跟随主窗口风格，二维码始终保持白底，激活页沿用原有配色。
+        colors = getattr(self.parentWidget(), "theme_colors", {})
         self.setStyleSheet(
             """
             QDialog {
-                background-color: #232831;
+                background-color: %s;
             }
             QFrame#qrFrame {
                 background-color: white;
                 border-radius: 4px;
             }
             QLabel#tipLabel {
-                color: white;
+                color: %s;
                 font-size: 15px;
                 padding-bottom: 6px;
             }
-            """
+            """ % (colors.get("window", "#232831"), colors.get("data_text", "white"))
         )

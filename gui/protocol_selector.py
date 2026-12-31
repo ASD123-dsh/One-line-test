@@ -27,6 +27,8 @@ class ProtocolSelector(QComboBox):
         # 不使用原生键盘钩子、grabKeyboard 或系统输入法开关，不拦截 Shift 等模式切换键。
         self._popup = QFrame(self, Qt.Tool | Qt.FramelessWindowHint)
         self._popup.setObjectName("protocolSearchPopup")
+        # Qt 5 的独立工具浮层需启用自身样式，才能随主窗口为外框和搜索提示区换色。
+        self._popup.setStyleSheet("QFrame#protocolSearchPopup { border-radius: 6px; }")
         self._popup.setFocusPolicy(Qt.StrongFocus)
         layout = QVBoxLayout(self._popup)
         layout.setContentsMargins(10, 10, 10, 8)

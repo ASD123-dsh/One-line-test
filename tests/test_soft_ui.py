@@ -252,6 +252,7 @@ class SoftWindowTests(unittest.TestCase):
     def test_compact_window_scrolls_instead_of_collapsing_parameter_content(self):
         """低高度下发送按钮不重叠，参数页保留基本高度，左栏多余内容可以滚动访问。"""
         window = self.window
+        window.change_layout("classic")
         window.resize(1000, 640)
         window.show()
         _APP.processEvents()
@@ -273,6 +274,7 @@ class SoftWindowTests(unittest.TestCase):
             # 与 main.py 一致：先设置应用字体，再建立控件及数值框的宽度。
             _APP.setFont(QFont(families[0], 9))
             window = MainWindow(settings_store=SettingsStore())
+            window.change_layout("classic")
             window.resize(1200, 800)
             window.show()
             _APP.processEvents()

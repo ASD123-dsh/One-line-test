@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""验证统一工具菜单、自动下载、用户确认和更新器握手，不访问真实网络。"""
+"""验证设置页入口、自动下载、用户确认和更新器握手，不访问真实网络。"""
 
 import os
 import unittest
@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QMessageBox, QToolButton
 
 from app_info import APP_VERSION
@@ -21,8 +23,8 @@ from updating.package import create_staging_directory, discard_staging_directory
 _APP = QApplication.instance() or QApplication([])
 
 
-class UpdateMenuTests(unittest.TestCase):
-    """更新和反馈并入工具菜单，继续复用原处理流程。"""
+class SettingsEntryTests(unittest.TestCase):
+    """更新和反馈并入设置页，继续复用原处理流程。"""
 
     def setUp(self):
         """创建主窗口并禁用端口扫描，测试不操作真实串口。"""
@@ -33,50 +35,72 @@ class UpdateMenuTests(unittest.TestCase):
         self.window.history_update_timer.stop()
         self.addCleanup(self.window.close)
 
-    def test_single_tools_button_contains_all_grouped_menu_items(self):
-        """原菜单仍唯一，未连接时机器人隐藏，配置诊断和更新反馈不重复。"""
+    def open_settings(self):
+        """点击实际入口，返回可操作的页面按钮。"""
+        self.window.tools_btn.click()
+        return {item.text(): item for item in self.window.settings_dialog.findChildren(QToolButton)}
+
+    def test_single_settings_page_keeps_all_actions_and_reopens(self):
+        """点击打开唯一设置页；重复点击、关闭重开都不会启动 AI 或更新。"""
         button = self.window.tools_btn
-        self.assertEqual(button.text(), "配置 / 诊断")
-        self.assertEqual(button.popupMode(), QToolButton.InstantPopup)
+        self.assertEqual(button.text(), "设置")
+        self.assertIsNone(button.menu())
         self.assertEqual([item for item in button.parentWidget().findChildren(QToolButton) if not item.isHidden()], [button])
         self.assertTrue(self.window.ai_status_btn.isHidden())
         self.assertIs(self.window.feedback_btn, button)
-        self.assertIs(self.window.help_menu, button.menu())
-        self.assertEqual([
-            None if action.isSeparator() else action.text()
-            for action in button.menu().actions()
-        ], [
-            "导入配置…", "导出配置…", "记住本机配置（默认关闭）", None,
-            "导出脱敏诊断…", "查看升级恢复指引", "AI 本机接口…", None, "检测更新", "扫码反馈",
-        ])
+        with patch("gui.main_window.UpdateDialog") as update:
+            actions = self.open_settings()
+            dialog = self.window.settings_dialog
+            self.assertTrue(dialog.isVisible())
+            self.assertFalse(dialog.isModal())
+            self.assertEqual(dialog.windowTitle(), "设置")
+            self.assertFalse(dialog.remember_checkbox.isChecked())
+            self.assertEqual(set(actions), {"导入配置", "导出配置", "导出脱敏诊断", "查看升级恢复指引",
+                                            "AI 本机接口", "检测更新", "扫码反馈"})
+            self.assertTrue(all(item.isVisible() for item in actions.values()))
+            button.click()
+            QTest.keyClick(dialog, Qt.Key_Escape)
+            self.assertFalse(dialog.isVisible())
+            button.click()
+            self.assertIs(self.window.settings_dialog, dialog)
+            self.assertTrue(dialog.isVisible())
+            update.assert_not_called()
+        self.assertIsNone(self.window.ai_controller)
         self.assertIn(APP_VERSION, self.window.windowTitle())
+        self.window.close()
+        self.assertFalse(dialog.isVisible())
 
     def test_configuration_and_diagnostic_actions_keep_existing_routes(self):
-        """统一菜单仍调用原导入、导出和恢复入口，取消文件选择不改变默认配置。"""
-        actions = {action.text(): action for action in self.window.tools_btn.menu().actions()}
+        """设置页仍调用原导入、导出和恢复入口，取消文件选择不改变默认配置。"""
+        actions = self.open_settings()
         with patch("gui.settings_panel.QFileDialog.getOpenFileName", return_value=("", "")) as choose:
-            actions["导入配置…"].trigger()
+            actions["导入配置"].click()
         choose.assert_called_once()
-        for text in ("导出配置…", "导出脱敏诊断…"):
+        for text in ("导出配置", "导出脱敏诊断"):
             with patch("gui.settings_panel.QFileDialog.getSaveFileName", return_value=("", "")) as choose:
-                actions[text].trigger()
+                actions[text].click()
             choose.assert_called_once()
         with patch("gui.settings_panel.QMessageBox.information") as guidance:
-            actions["查看升级恢复指引"].trigger()
+            actions["查看升级恢复指引"].click()
         guidance.assert_called_once()
         self.assertFalse(self.window.remember_settings_action.isChecked())
         self.assertEqual(self.window.interval_spin.value(), 500)
         self.assertFalse(self.window.serial_manager.is_connected)
 
     def test_update_action_opens_dialog_without_changing_feedback_route(self):
-        """两项菜单各自调用更新对话框和原反馈对话框。"""
+        """检测更新、反馈和 AI 入口各自调用原对话框。"""
+        actions = self.open_settings()
         with patch("gui.main_window.UpdateDialog") as update_class:
-            self.window.check_update_action.trigger()
+            actions["检测更新"].click()
         update_class.assert_called_once_with(self.window)
         update_class.return_value.exec_.assert_called_once_with()
         with patch("gui.main_window.FeedbackDialog") as feedback_class:
-            self.window.feedback_action.trigger()
+            actions["扫码反馈"].click()
         feedback_class.return_value.exec_.assert_called_once_with()
+        with patch("gui.ai_control_dialog.AiControlDialog") as ai_class:
+            actions["AI 本机接口"].click()
+        ai_class.return_value.show.assert_called_once_with()
+        self.assertIsNone(self.window.ai_controller.server)
 
 
 class UpdateDialogTests(unittest.TestCase):

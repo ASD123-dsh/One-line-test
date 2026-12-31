@@ -5,6 +5,8 @@
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
+from gui.status_switch import arrange_switches
+
 
 class ProtocolTabs(QTabWidget):
     """复用原 addTab 入口，不让大数据页撑高只有少量选项的其他页。"""
@@ -64,6 +66,28 @@ class ProtocolTabs(QTabWidget):
         """为原布局压缩及测试返回实际协议页，不把包装层当成业务控件。"""
         page = self.widget(index)
         return getattr(page, "_protocol_content", page.widget()) if isinstance(page, QScrollArea) else page
+
+    def apply_layout(self, modern):
+        """保持当前页与每个控件实例，精简版省去重复的 Status 标题。"""
+        self.tabBar().setExpanding(modern)
+        for index in range(self.count()):
+            page = self.widget(index)
+            if hasattr(page, "_section_title"):
+                page._section_title.parentWidget().setVisible(not modern and self.tabText(index).startswith("Status"))
+            content = self.page_content(index)
+            arrange_switches(content, modern)
+            if content.property("formColumns"):
+                # 窄屏三列字段优先分配给输入框，恢复时沿用原边距。
+                grid = content.layout()
+                if not hasattr(content, "_classic_spacing"):
+                    content._classic_spacing = grid.contentsMargins(), grid.horizontalSpacing()
+                margins, spacing = content._classic_spacing
+                if modern:
+                    grid.setContentsMargins(0, 10, 0, 6)
+                    grid.setHorizontalSpacing(6)
+                else:
+                    grid.setContentsMargins(margins)
+                    grid.setHorizontalSpacing(spacing)
 
     def set_page_context(self, title, hint):
         """把当前参数页说明放到页签下方，不改变参数值或编辑状态。"""

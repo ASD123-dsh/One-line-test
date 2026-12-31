@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 from app_info import APP_ID
 from app_settings import SettingsStore, read_config, validate_config, write_config
-from diagnostics import diagnostic_report
+from diagnostics import LOGGER, diagnostic_report
 from gui.main_window import MainWindow
 from gui.protocol_ui_registry import PROTOCOL_UI_SPECS
 from protocol.definitions import PROTOCOL_BATTERY_SINGLE_WIRE, PROTOCOL_DEFINITIONS, PROTOCOL_RUILUN, PROTOCOL_XINRI, PROTOCOL_YADEA
@@ -37,6 +37,26 @@ def sample_config():
 
 class SettingsTests(unittest.TestCase):
     """文件校验和独立数据结构保护。"""
+
+    def test_theme_is_local_and_independent_of_protocol_files(self):
+        """外观单独持久化，不创建测试配置，也不扩展旧版协议配置格式。"""
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "settings.json"
+            store = SettingsStore(path)
+            self.assertEqual(store.load_theme(), "light")
+            self.assertEqual(list(path.parent.iterdir()), [])
+            store.save_theme("dark")
+            self.assertFalse(path.exists())
+            self.assertEqual(SettingsStore(path).load_theme(), "dark")
+            store.save(sample_config())
+            before = path.read_bytes()
+            self.assertNotIn("theme", store.load())
+            store.save_theme("light")
+            self.assertEqual(path.read_bytes(), before)
+            with self.assertRaises(ValueError):
+                store.save_theme("invalid")
+            self.assertEqual(SettingsStore(path).load_theme(), "light")
+            self.assertEqual(list(path.parent.glob("*.tmp")), [])
 
     def test_round_trip_and_memory_copy_are_independent(self):
         """文件及内存模式都保留数据，调用方不能修改内部存储。"""
@@ -127,6 +147,56 @@ class SettingsWindowTests(unittest.TestCase):
         self.addCleanup(detector.stop)
         self.window = MainWindow(settings_store=SettingsStore())
         self.addCleanup(self.window.close)
+
+    def test_dark_mode_restores_without_remembering_test_parameters(self):
+        """关闭测试记忆时，重开仍恢复深色，不恢复间隔或自动连接。"""
+        self.window.tools_btn.click()
+        dialog = self.window.settings_dialog
+        dialog.remember_checkbox.click()
+        self.assertTrue(self.window.remember_settings_action.isChecked())
+        dialog.remember_checkbox.click()
+        self.window.interval_spin.setValue(100)
+        dialog.theme_buttons["dark"].click()
+        self.window.save_remembered_configuration()
+        store = self.window.settings_store
+        self.assertIsNone(store.load())
+        restored = MainWindow(settings_store=store)
+        self.addCleanup(restored.close)
+        restored.tools_btn.click()
+        self.assertTrue(restored.settings_dialog.theme_buttons["dark"].isChecked())
+        self.assertEqual(restored.interval_spin.value(), 500)
+        self.assertFalse(restored.serial_manager.is_connected)
+        restored.apply_configuration(sample_config())
+        self.assertEqual(restored.theme, "dark")
+        self.assertNotIn("theme", restored.capture_configuration())
+
+    def test_damaged_theme_does_not_block_remembered_configuration(self):
+        """损坏的风格文件不影响原配置，启动时不覆盖原件。"""
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "settings.json"
+            store = SettingsStore(path)
+            store.save(dict(sample_config(), remember=True))
+            bad_theme = path.with_suffix(".appearance.json")
+            bad_theme.write_text("invalid", encoding="utf-8")
+            with self.assertLogs(LOGGER, level="WARNING"):
+                restored = MainWindow(settings_store=store)
+            try:
+                self.assertEqual(restored.theme, "light")
+                self.assertEqual(restored.current_protocol, PROTOCOL_BATTERY_SINGLE_WIRE)
+                self.assertTrue(restored.remember_settings_action.isChecked())
+            finally:
+                restored.close()
+            self.assertEqual(bad_theme.read_text(encoding="utf-8"), "invalid")
+
+    def test_read_only_preferences_still_allow_session_theme(self):
+        """写入失败时本次风格仍生效，不启动测试配置记忆。"""
+        self.window.tools_btn.click()
+        with patch.object(self.window.settings_store, "save_theme", side_effect=PermissionError()), self.assertLogs(LOGGER):
+            self.window.settings_dialog.theme_buttons["dark"].click()
+        self.assertEqual(self.window.theme, "dark")
+        self.assertIn("仅本次生效", self.window.status_bar.currentMessage())
+        self.assertEqual(self.window.settings_store.load_theme(), "light")
+        self.assertIsNone(self.window.settings_store.load())
 
     def test_all_protocol_configuration_round_trips(self):
         """所有协议在各自可选模式下导出和恢复后，帧保持一致。"""

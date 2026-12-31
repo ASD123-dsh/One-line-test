@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """common_forms 协议配置页及状态绑定；不负责串口和升级。"""
 
+from gui.status_switch import StatusSwitch
 from PyQt5.QtWidgets import (
     QWidget,
     QHBoxLayout,
@@ -10,7 +11,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
-    QCheckBox,
     QRadioButton,
     QButtonGroup,
 )
@@ -149,7 +149,7 @@ class CommonProtocolForms:
             ]
 
         status1_button_class = (
-            QRadioButton if protocol == PROTOCOL_SXSY else QCheckBox
+            QRadioButton if protocol == PROTOCOL_SXSY else StatusSwitch
         )
 
         self.distance_mode_cb = status1_button_class(labels[0][0])
@@ -208,35 +208,35 @@ class CommonProtocolForms:
             status2_d7_text = "6km巡航中 (D7)"
         else:
             status2_d7_text = "6KM推行/推车标志 (D7)" if status2_d7_enabled else "备用 (D7)"
-        self.status2_d7_cb = QCheckBox(status2_d7_text)
+        self.status2_d7_cb = StatusSwitch(status2_d7_text)
         self.status2_d7_cb.setEnabled(status2_d7_enabled)
         layout.addWidget(self.status2_d7_cb, 0, 0)
 
-        self.hall_fault_cb = QCheckBox("霍尔故障 (D6)")
+        self.hall_fault_cb = StatusSwitch("霍尔故障 (D6)")
         layout.addWidget(self.hall_fault_cb, 0, 1)
 
-        self.throttle_fault_cb = QCheckBox("转把故障 (D5)")
+        self.throttle_fault_cb = StatusSwitch("转把故障 (D5)")
         layout.addWidget(
             self.throttle_fault_cb,
             0 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1,
             2 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 0,
         )
 
-        self.controller_fault_cb = QCheckBox("控制器故障 (D4)")
+        self.controller_fault_cb = StatusSwitch("控制器故障 (D4)")
         layout.addWidget(
             self.controller_fault_cb,
             0 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1,
             3 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1,
         )
 
-        self.under_voltage_cb = QCheckBox("欠压保护 (D3)")
+        self.under_voltage_cb = StatusSwitch("欠压保护 (D3)")
         layout.addWidget(
             self.under_voltage_cb,
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 2,
             0,
         )
 
-        self.cruise_cb = QCheckBox("巡航 (D2)")
+        self.cruise_cb = StatusSwitch("巡航 (D2)")
         layout.addWidget(
             self.cruise_cb,
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 2,
@@ -251,7 +251,7 @@ class CommonProtocolForms:
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.status2_d7_cb.setText("TCS (D7)")
             self.status2_d7_cb.setEnabled(True)
-        self.assist_cb = QCheckBox(assist_text)
+        self.assist_cb = StatusSwitch(assist_text)
         layout.addWidget(
             self.assist_cb,
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 3,
@@ -263,7 +263,7 @@ class CommonProtocolForms:
             if self.current_protocol == PROTOCOL_TAILING_Y34F
             else "电机缺相 (D0)"
         )
-        self.motor_phase_loss_cb = QCheckBox(motor_phase_text)
+        self.motor_phase_loss_cb = StatusSwitch(motor_phase_text)
         self.motor_phase_loss_cb.setEnabled(self.current_protocol != PROTOCOL_TAILING_Y34F)
         layout.addWidget(
             self.motor_phase_loss_cb,
@@ -319,7 +319,7 @@ class CommonProtocolForms:
                 else "三速模式 (D1~D0):"
             )
 
-        self.gear_four_cb = QCheckBox(d7_text, widget)
+        self.gear_four_cb = StatusSwitch(d7_text, widget)
         if hide_gear_four:
             # 档位值已控制 D7；保留旧配置的绑定，但不显示不参与编码的勾选项。
             self.gear_four_cb.setEnabled(False)
@@ -334,14 +334,14 @@ class CommonProtocolForms:
         )
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             motor_running_text = "电机运行中 (D6)"
-        self.motor_running_cb = QCheckBox(motor_running_text)
+        self.motor_running_cb = StatusSwitch(motor_running_text)
         if hide_gear_four:
             layout.addWidget(self.motor_running_cb, 0, 0, 1, 2)
         else:
             span = 3 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 1
             layout.addWidget(self.motor_running_cb, 0, 1, 1, span)
 
-        self.brake_cb = QCheckBox("刹车 (D5)")
+        self.brake_cb = StatusSwitch("刹车 (D5)")
         if self.current_protocol in {PROTOCOL_XINRI, PROTOCOL_SHENZHOUXING}:
             self.brake_cb.setText("刹车故障 (D5)")
         layout.addWidget(self.brake_cb, 1, 0)
@@ -353,10 +353,10 @@ class CommonProtocolForms:
         )
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             controller_protect_text = "控制器保护 (D4)"
-        self.controller_protect_cb = QCheckBox(controller_protect_text)
+        self.controller_protect_cb = StatusSwitch(controller_protect_text)
         layout.addWidget(self.controller_protect_cb, 1, 1)
 
-        self.regen_charging_cb = QCheckBox("滑行充电 (D3) - 1=能量回收")
+        self.regen_charging_cb = StatusSwitch("滑行充电 (D3) - 1=能量回收")
         layout.addWidget(
             self.regen_charging_cb,
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 2,
@@ -370,7 +370,7 @@ class CommonProtocolForms:
             if self.current_protocol == PROTOCOL_TAILING_Y34F
             else "防飞车保护 (D2)"
         )
-        self.anti_runaway_cb = QCheckBox(anti_runaway_text)
+        self.anti_runaway_cb = StatusSwitch(anti_runaway_text)
         self.anti_runaway_cb.setEnabled(self.current_protocol != PROTOCOL_TAILING_Y34F)
         layout.addWidget(
             self.anti_runaway_cb,
@@ -443,7 +443,7 @@ class CommonProtocolForms:
 
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             d7_enabled = True
-        self.current_70_flag_cb = QCheckBox(d7_text)
+        self.current_70_flag_cb = StatusSwitch(d7_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.current_70_flag_cb.setText("蓝牙指示 (D7)")
         self.current_70_flag_cb.setEnabled(d7_enabled)
@@ -457,7 +457,7 @@ class CommonProtocolForms:
                 if self.current_protocol == PROTOCOL_DONGWEI_GTXH
                 else "一键通启用 (D6)"
             )
-        self.one_key_enable_cb = QCheckBox(d6_text)
+        self.one_key_enable_cb = StatusSwitch(d6_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.one_key_enable_cb.setText("时间显示使能 (D6)")
         layout.addWidget(self.one_key_enable_cb, 0, 1)
@@ -468,7 +468,7 @@ class CommonProtocolForms:
             ekk_text = "双欠压指示 (D5)"
         else:
             ekk_text = "EKK启用 (D5)"
-        self.ekk_enable_cb = QCheckBox(ekk_text)
+        self.ekk_enable_cb = StatusSwitch(ekk_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.ekk_enable_cb.setText("4G信号指示 (D5)")
         layout.addWidget(
@@ -482,7 +482,7 @@ class CommonProtocolForms:
             if self.current_protocol == PROTOCOL_TAILING_Y34F
             else "过流保护 (D4)"
         )
-        self.over_current_cb = QCheckBox(over_current_text)
+        self.over_current_cb = StatusSwitch(over_current_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.over_current_cb.setText("定位指示 (D4)")
         layout.addWidget(
@@ -496,7 +496,7 @@ class CommonProtocolForms:
             if self.current_protocol == PROTOCOL_TAILING_Y34F
             else "堵转保护 (D3)"
         )
-        self.stall_protect_cb = QCheckBox(stall_protect_text)
+        self.stall_protect_cb = StatusSwitch(stall_protect_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.stall_protect_cb.setText("堵转保护 (D3)")
         layout.addWidget(
@@ -505,7 +505,7 @@ class CommonProtocolForms:
             0,
         )
 
-        self.reverse_cb = QCheckBox("倒车 (D2)")
+        self.reverse_cb = StatusSwitch("倒车 (D2)")
         layout.addWidget(
             self.reverse_cb,
             1 if self.current_protocol == PROTOCOL_HANGZHOU_ANXIAN else 2,
@@ -517,7 +517,7 @@ class CommonProtocolForms:
             if self.current_protocol == PROTOCOL_TAILING_Y34F
             else "电子刹车 (D1)"
         )
-        self.electronic_brake_cb = QCheckBox(electronic_brake_text)
+        self.electronic_brake_cb = StatusSwitch(electronic_brake_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.electronic_brake_cb.setText("刹车 (D1)")
         layout.addWidget(
@@ -532,7 +532,7 @@ class CommonProtocolForms:
             speed_limit_text = "备用 (D0)"
         else:
             speed_limit_text = "限速 (D0) - 1=限速/0=解除"
-        self.speed_limit_cb = QCheckBox(speed_limit_text)
+        self.speed_limit_cb = StatusSwitch(speed_limit_text)
         if self.current_protocol == PROTOCOL_SHENZHOUXING:
             self.speed_limit_cb.setText("限速 (D0)")
             self.speed_limit_cb.setEnabled(True)
@@ -670,7 +670,7 @@ class CommonProtocolForms:
             PROTOCOL_TAILING_Y34F,
             PROTOCOL_SHENZHOUXING,
         }:
-            self.lithium_soc_mode_cb = QCheckBox(
+            self.lithium_soc_mode_cb = StatusSwitch(
                 "锂电SOC模式" if protocol in {PROTOCOL_RUILUN, PROTOCOL_SHENZHOUXING} else "透传锂电SOC(D7=1)"
             )
             self.lithium_soc_mode_cb.setChecked(True)
@@ -679,7 +679,7 @@ class CommonProtocolForms:
             self.lithium_soc_mode_cb = None
 
         if protocol == PROTOCOL_RUILUN:
-            self.soc_fault_cb = QCheckBox("SOC故障")
+            self.soc_fault_cb = StatusSwitch("SOC故障")
             self.soc_fault_cb.toggled.connect(self.on_soc_fault_toggled)
             status8_layout.addWidget(self.soc_fault_cb)
 
@@ -792,9 +792,9 @@ class CommonProtocolForms:
         self.shenzhouxing_time_minute_spin.setRange(0, 59)
         layout.addWidget(self.shenzhouxing_time_minute_spin, 3, 1)
 
-        self.shenzhouxing_push_assist_cb = QCheckBox("推到车 (DATA13 D7)")
+        self.shenzhouxing_push_assist_cb = StatusSwitch("推到车 (DATA13 D7)")
         layout.addWidget(self.shenzhouxing_push_assist_cb, 4, 0)
-        self.shenzhouxing_p_blink_cb = QCheckBox("P档闪烁 (DATA13 D6)")
+        self.shenzhouxing_p_blink_cb = StatusSwitch("P档闪烁 (DATA13 D6)")
         layout.addWidget(self.shenzhouxing_p_blink_cb, 4, 1)
 
         return widget
@@ -806,17 +806,17 @@ class CommonProtocolForms:
         row = 0
 
         if self.current_protocol == PROTOCOL_TAILING_Y34F:
-            self.tailing_display_voltage_from_data_cb = QCheckBox(
+            self.tailing_display_voltage_from_data_cb = StatusSwitch(
                 "电压采集路径 DATA12/13 (D7)"
             )
             layout.addWidget(self.tailing_display_voltage_from_data_cb, row, 0)
-            self.tailing_battery_over_temp_cb = QCheckBox("团标电池过温 (D6)")
+            self.tailing_battery_over_temp_cb = StatusSwitch("团标电池过温 (D6)")
             layout.addWidget(self.tailing_battery_over_temp_cb, row, 1)
             row += 1
 
-            self.tailing_battery_over_current_cb = QCheckBox("团标电池过流 (D5)")
+            self.tailing_battery_over_current_cb = StatusSwitch("团标电池过流 (D5)")
             layout.addWidget(self.tailing_battery_over_current_cb, row, 0)
-            self.tailing_battery_over_voltage_cb = QCheckBox("电池过压 (D4)")
+            self.tailing_battery_over_voltage_cb = StatusSwitch("电池过压 (D4)")
             layout.addWidget(self.tailing_battery_over_voltage_cb, row, 1)
             row += 1
         else:
@@ -825,15 +825,15 @@ class CommonProtocolForms:
             self.tailing_battery_over_current_cb = None
             self.tailing_battery_over_voltage_cb = None
 
-        self.tailing_dual_soc_cb = QCheckBox("双显 SOC 指示位 (D3)")
+        self.tailing_dual_soc_cb = StatusSwitch("双显 SOC 指示位 (D3)")
         layout.addWidget(self.tailing_dual_soc_cb, row, 0)
-        self.tailing_display_sleep_cb = QCheckBox("仪表休眠/黑屏 (D2)")
+        self.tailing_display_sleep_cb = StatusSwitch("仪表休眠/黑屏 (D2)")
         layout.addWidget(self.tailing_display_sleep_cb, row, 1)
         row += 1
 
-        self.tailing_speed_15_warning_cb = QCheckBox("15KM/H 超速预警 (D1)")
+        self.tailing_speed_15_warning_cb = StatusSwitch("15KM/H 超速预警 (D1)")
         layout.addWidget(self.tailing_speed_15_warning_cb, row, 0)
-        self.tailing_brake_fault_cb = QCheckBox("刹车故障 (D0)")
+        self.tailing_brake_fault_cb = StatusSwitch("刹车故障 (D0)")
         layout.addWidget(self.tailing_brake_fault_cb, row, 1)
         row += 1
 

@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """xinchi 协议配置页及状态绑定；不负责串口和升级。"""
 
+from gui.status_switch import StatusSwitch
 from PyQt5.QtWidgets import (
     QWidget,
     QGridLayout,
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
-    QCheckBox,
 )
 from protocol.protocol_handler import (
     PROTOCOL_XINCHI,
@@ -40,26 +40,26 @@ class XinchiPages:
         widget = QWidget()
         layout = QGridLayout(widget)
 
-        self.xinchi_charge_mos_cb = QCheckBox("充电MOS状态 (D7)")
+        self.xinchi_charge_mos_cb = StatusSwitch("充电MOS状态 (D7)")
         layout.addWidget(self.xinchi_charge_mos_cb, 0, 0)
-        self.xinchi_discharge_mos_cb = QCheckBox("放电MOS状态 (D6)")
+        self.xinchi_discharge_mos_cb = StatusSwitch("放电MOS状态 (D6)")
         layout.addWidget(self.xinchi_discharge_mos_cb, 0, 1)
 
-        self.xinchi_high_temp_fault_cb = QCheckBox("高温故障 (D5)")
+        self.xinchi_high_temp_fault_cb = StatusSwitch("高温故障 (D5)")
         layout.addWidget(self.xinchi_high_temp_fault_cb, 1, 0)
-        self.xinchi_low_temp_fault_cb = QCheckBox("低温故障 (D4)")
+        self.xinchi_low_temp_fault_cb = StatusSwitch("低温故障 (D4)")
         layout.addWidget(self.xinchi_low_temp_fault_cb, 1, 1)
 
-        self.xinchi_over_voltage_fault_cb = QCheckBox("过压故障 (D3)")
+        self.xinchi_over_voltage_fault_cb = StatusSwitch("过压故障 (D3)")
         layout.addWidget(self.xinchi_over_voltage_fault_cb, 2, 0)
-        self.xinchi_under_voltage_fault_cb = QCheckBox("欠压故障 (D2)")
+        self.xinchi_under_voltage_fault_cb = StatusSwitch("欠压故障 (D2)")
         layout.addWidget(self.xinchi_under_voltage_fault_cb, 2, 1)
 
-        self.xinchi_reserved_d1_cb = QCheckBox("Reserved (D1)")
+        self.xinchi_reserved_d1_cb = StatusSwitch("Reserved (D1)")
         self.xinchi_reserved_d1_cb.setEnabled(False)
         layout.addWidget(self.xinchi_reserved_d1_cb, 3, 0)
 
-        self.xinchi_bms_fault_cb = QCheckBox("BMS故障 (D0)")
+        self.xinchi_bms_fault_cb = StatusSwitch("BMS故障 (D0)")
         layout.addWidget(self.xinchi_bms_fault_cb, 3, 1)
 
         return widget

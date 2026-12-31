@@ -22,6 +22,14 @@ class HistoryTableModel(QAbstractTableModel):
         super().__init__(parent)
         self.limit = max(1, int(limit))
         self._rows = []
+        self._colors = PALETTE
+
+    def set_colors(self, colors):
+        """仅通知视图刷新显示角色，保留已有记录、滚动位置和选择。"""
+        self._colors = colors
+        if self._rows:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self._rows) - 1, 2),
+                                  [Qt.BackgroundRole, Qt.ForegroundRole])
 
     def rowCount(self, parent=QModelIndex()):
         """平面模型只返回最外层记录数量。"""
@@ -48,15 +56,15 @@ class HistoryTableModel(QAbstractTableModel):
             return int(Qt.AlignVCenter | Qt.AlignLeft)
         if role == Qt.BackgroundRole:
             if row[1] == "发送失败":
-                return QColor(PALETTE["error_row"])
+                return QColor(self._colors["error_row"])
             if index.row() == len(self._rows) - 1:
-                return QColor(PALETTE["latest_row"])
+                return QColor(self._colors["latest_row"])
         if role == Qt.ForegroundRole:
             if row[1] == "发送失败":
-                return QColor(PALETTE["error_text"])
+                return QColor(self._colors["error_text"])
             if row[1] == "提示":
-                return QColor(PALETTE["warning_text"])
-            return QColor(PALETTE["data_text"] if index.column() == 2 else PALETTE["data_secondary"])
+                return QColor(self._colors["warning_text"])
+            return QColor(self._colors["data_text" if index.column() == 2 else "data_secondary"])
         if role == Qt.FontRole and index.column() == 2:
             return QFont("Consolas", 9)
         return None

@@ -8,13 +8,20 @@ from math import cos, pi, sin
 from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import QLabel, QSplitter, QSplitterHandle
-from gui.soft_theme import PALETTE
+from gui.soft_theme import PALETTE, window_colors
 
 
 def _draw_symbol(painter, name):
     """在统一的 24×24 逻辑画布描画常用图标，样式跟随控件而不跟随业务。"""
     path = QPainterPath()
-    if name in ("refresh", "loop"):
+    if name == "pulse":
+        painter.drawPolyline(QPolygonF([QPointF(1, 12), QPointF(6, 12), QPointF(10, 3),
+                                        QPointF(15, 21), QPointF(18, 12), QPointF(23, 12)]))
+    elif name == "dot":
+        painter.setBrush(painter.pen().color())
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(QRectF(5, 5, 14, 14))
+    elif name in ("refresh", "loop"):
         painter.drawArc(QRectF(4, 4, 16, 16), 35 * 16, 285 * 16)
         painter.drawPolyline(QPolygonF([QPointF(17, 3), QPointF(21, 6), QPointF(17, 8)]))
         if name == "loop":
@@ -26,6 +33,31 @@ def _draw_symbol(painter, name):
         path.lineTo(4, 3)
         path.lineTo(4, 18)
         path.lineTo(8, 18)
+    elif name in ("import", "export"):
+        path.moveTo(4, 15)
+        path.lineTo(4, 20)
+        path.lineTo(20, 20)
+        path.lineTo(20, 15)
+        tip, side = (15, 10) if name == "import" else (3, 8)
+        painter.drawLine(12, 3, 12, 15)
+        painter.drawLine(7, side, 12, tip)
+        painter.drawLine(17, side, 12, tip)
+    elif name == "recovery":
+        painter.drawArc(QRectF(4, 4, 16, 16), 155 * 16, -305 * 16)
+        painter.drawLine(4, 4, 4, 9)
+        painter.drawLine(4, 9, 9, 9)
+        painter.drawLine(12, 8, 12, 12)
+        painter.drawLine(12, 12, 15, 14)
+    elif name == "qr":
+        for x, y in ((3, 3), (14, 3), (3, 14)):
+            painter.drawRect(x, y, 7, 7)
+            painter.drawPoint(x + 3, y + 3)
+        painter.drawLine(14, 14, 17, 14)
+        painter.drawLine(17, 14, 17, 18)
+        painter.drawLine(17, 18, 21, 18)
+        painter.drawPoint(21, 14)
+        painter.drawPoint(14, 21)
+        painter.drawPoint(21, 21)
     elif name in ("file", "empty"):
         path.moveTo(6, 2)
         path.lineTo(15, 2)
@@ -104,14 +136,37 @@ def ui_icon(name, color="#263c4b", size=18):
 
 
 @lru_cache(maxsize=32)
-def button_icon(name, size=18):
+def button_icon(name, size=18, disabled_color=PALETTE["button_icon_disabled"]):
     """修复绿色按钮图标难辨：启用时用白色，禁用时用灰色，不改变尺寸。"""
     icon = QIcon()
     normal = _symbol_pixmap(name, PALETTE["button_icon"], size)
     for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
         icon.addPixmap(normal, mode)
-    icon.addPixmap(_symbol_pixmap(name, PALETTE["button_icon_disabled"], size), QIcon.Disabled)
+    icon.addPixmap(_symbol_pixmap(name, disabled_color, size), QIcon.Disabled)
     return icon
+
+
+def theme_preview_icon(colors):
+    """用对应主题的实际颜色绘制双栏缩略图，不读取或截取用户的测试数据。"""
+    pixmap = QPixmap(152, 92)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QColor(colors["border"]))
+    painter.setBrush(QColor(colors["window"]))
+    painter.drawRoundedRect(QRectF(0.5, 0.5, 75, 45), 4, 4)
+    painter.setPen(Qt.NoPen)
+    for x, y, width, height, key in (
+        (5, 5, 66, 4, "header"), (5, 13, 29, 28, "card"), (38, 13, 33, 28, "data_background"),
+        (8, 16, 12, 2, "data_secondary"), (8, 21, 23, 6, "data_background"),
+        (8, 31, 23, 6, "primary"), (41, 17, 27, 2, "muted"), (41, 23, 23, 2, "border"),
+        (41, 28, 27, 5, "changed_row"), (41, 36, 20, 2, "border"),
+    ):
+        painter.setBrush(QColor(colors[key]))
+        painter.drawRoundedRect(QRectF(x, y, width, height), 1, 1)
+    painter.end()
+    return QIcon(pixmap)
 
 
 class StatusBadge(QLabel):
@@ -133,13 +188,13 @@ class StatusBadge(QLabel):
         """在文本左侧绘制连接圆点或状态线性图标。"""
         super().paintEvent(event)
         tone = self.property("badgeTone")
-        color = {"ready": PALETTE["badge_ready"], "running": PALETTE["badge_running"],
-                 "warning": PALETTE["badge_running"], "error": PALETTE["badge_error"]}.get(tone, PALETTE["badge_muted"])
+        colors = window_colors(self)
+        color = colors.get(f"badge_{tone}", colors["badge_muted"])
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         if self._icon_name == "connection":
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(PALETTE["disconnected"] if tone != "ready" else PALETTE["connected"]))
+            painter.setBrush(QColor(colors["disconnected" if tone != "ready" else "connected"]))
             painter.drawEllipse(QRectF(9, self.height() / 2 - 4.5, 9, 9))
         else:
             name = self._icon_name
@@ -156,7 +211,7 @@ class _GripHandle(QSplitterHandle):
         """只绘制握柄，不处理鼠标、尺寸或业务状态。"""
         super().paintEvent(event)
         painter = QPainter(self)
-        painter.setPen(QPen(QColor(PALETTE["grip"]), 1))
+        painter.setPen(QPen(QColor(window_colors(self)["grip"]), 1))
         middle = self.width() // 2
         painter.drawLine(middle - 10, self.height() // 2 - 1, middle + 10, self.height() // 2 - 1)
         painter.drawLine(middle - 10, self.height() // 2 + 2, middle + 10, self.height() // 2 + 2)

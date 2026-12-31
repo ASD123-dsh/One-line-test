@@ -5,12 +5,15 @@
 from dataclasses import asdict
 
 from PyQt5.QtCore import QSignalBlocker
-from PyQt5.QtWidgets import QFileDialog, QMenu, QMessageBox, QToolButton
+from PyQt5.QtWidgets import QAction, QFileDialog, QMessageBox, QToolButton
 
 from app_info import APP_ID
-from app_settings import read_config, validate_config, write_config
+from app_settings import DEFAULT_LAYOUT, DEFAULT_THEME, LAYOUTS, read_config, validate_config, write_config
 from diagnostics import LOGGER, export_diagnostics
 from gui.protocol_ui_registry import get_protocol_ui_spec
+from gui.settings_dialog import SettingsDialog
+from gui.soft_theme import appearance_colors, soft_glass_stylesheet
+from gui.ui_icons import button_icon, ui_icon
 from protocol.models import StatusBits
 
 
@@ -18,27 +21,99 @@ class SettingsPanel:
     """为主窗口提供可选配置记忆和脱敏导出，不自动连接串口或开始发送。"""
 
     def create_tools_button(self):
-        """建立统一工具菜单，分组展示配置、诊断和更新反馈功能。"""
+        """按钮只打开设置页，原有操作在用户点击对应按钮后才执行。"""
+        self.settings_dialog = None
         button = QToolButton()
         button.setObjectName("toolsButton")
-        button.setText("配置 / 诊断")
-        button.setToolTip("配置管理 / 脱敏诊断 / 检测更新 / 扫码反馈")
-        button.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(button)
-        menu.addAction("导入配置…", self.import_configuration)
-        menu.addAction("导出配置…", self.export_configuration)
-        self.remember_settings_action = menu.addAction("记住本机配置（默认关闭）")
+        button.setText("设置")
+        button.setToolTip("界面风格、测试配置、诊断与连接、更新与反馈")
+        button.clicked.connect(self.show_settings_dialog)
+        self.import_action = QAction("导入配置", self, triggered=self.import_configuration)
+        self.export_action = QAction("导出配置", self, triggered=self.export_configuration)
+        self.remember_settings_action = QAction("记住本机配置", self)
         self.remember_settings_action.setCheckable(True)
-        menu.addSeparator()
-        menu.addAction("导出脱敏诊断…", self.export_diagnostic_report)
-        menu.addAction("查看升级恢复指引", self.show_recovery_guidance)
-        self.ai_interface_action = menu.addAction("AI 本机接口…", self.show_ai_control_dialog)
-        # 按用户要求合并原问号入口，继续复用更新确认和扫码反馈的原处理方法。
-        menu.addSeparator()
-        self.check_update_action = menu.addAction("检测更新", self.show_update_dialog)
-        self.feedback_action = menu.addAction("扫码反馈", self.show_feedback_dialog)
-        button.setMenu(menu)
+        self.diagnostic_action = QAction("导出脱敏诊断", self, triggered=self.export_diagnostic_report)
+        self.diagnostic_action.setToolTip("仅保存运行参数和统计到本地，不含授权信息、原始帧或完整日志")
+        self.recovery_action = QAction("查看升级恢复指引", self, triggered=self.show_recovery_guidance)
+        self.ai_interface_action = QAction("AI 本机接口", self, triggered=self.show_ai_control_dialog)
+        self.check_update_action = QAction("检测更新", self, triggered=self.show_update_dialog)
+        self.feedback_action = QAction("扫码反馈", self, triggered=self.show_feedback_dialog)
         return button
+
+    def show_settings_dialog(self):
+        """重复点击回到同一个窗口，不重复建立信号连接。"""
+        if self.settings_dialog is None:
+            self.settings_dialog = SettingsDialog(self)
+        self.settings_dialog.showNormal()
+        self.settings_dialog.raise_()
+        self.settings_dialog.activateWindow()
+
+    def load_theme(self):
+        """外观设置损坏时使用默认外观，不覆盖原件或中断启动。"""
+        try:
+            theme, layout = self.settings_store.load_appearance()
+        except (OSError, ValueError) as exc:
+            LOGGER.warning("读取界面风格失败：%s", exc)
+            theme, layout = DEFAULT_THEME, DEFAULT_LAYOUT
+        self._apply_layout(layout, theme)
+
+    def change_layout(self, layout):
+        """切换同一个工作区的排布，不重建协议控件、串口和后台任务。"""
+        if layout == self.ui_layout or layout not in LAYOUTS:
+            return
+        self._apply_layout(layout, self.theme)
+        self._save_preference(self.settings_store.save_layout, layout)
+
+    def _apply_layout(self, layout, theme):
+        """在一次重绘中完成布局和色板切换，避免显示中间位置。"""
+        was_enabled = self.updatesEnabled()
+        self.setUpdatesEnabled(False)
+        try:
+            self.ui_layout = layout
+            self.workspace_layout.set_modern(layout == "modern")
+            self._apply_theme(theme)
+            self._schedule_preview_fit()
+        finally:
+            self.setUpdatesEnabled(was_enabled)
+
+    def change_theme(self, theme):
+        """点击后立即生效；保存失败时仍可在本次运行中使用。"""
+        if theme == self.theme:
+            return
+        self._apply_theme(theme)
+        self._save_preference(self.settings_store.save_theme, theme)
+
+    def _save_preference(self, save, value):
+        """只在用户操作后写入偏好；只读环境保留会话内的选择。"""
+        try:
+            save(value)
+        except (OSError, ValueError) as exc:
+            LOGGER.warning("保存界面风格失败：%s", exc)
+            self.status_bar.showMessage("界面风格未能保存，仅本次生效", 6000)
+
+    def _apply_theme(self, theme):
+        """只刷新显示层，不切换协议、重新生成帧或修改发送任务。"""
+        self.theme_colors = colors = appearance_colors(theme, self.ui_layout)
+        self.theme = theme
+        # 首次显示前 Qt 会延后控件样式初始化；先完成旧样式，避免重排后沿用旧背景与边距。
+        if not self.isVisible() and self.styleSheet():
+            self.ensurePolished()
+        self.setStyleSheet(soft_glass_stylesheet(theme, self.ui_layout))
+        self.tools_btn.setIcon(ui_icon("settings", colors["tool_icon"]))
+        if not self.ai_status_btn.isHidden():
+            self._refresh_ai_status_icon()
+        for button, name in (
+            (self.refresh_ports_btn, "refresh"), (self.frame_config_btn, "file"),
+            (self.clear_history_btn, "trash"), (self.frame_preview.copy_button, "copy"),
+        ):
+            icon = (ui_icon(name, colors["tool_icon"]) if self.ui_layout == "modern"
+                    else button_icon(name, disabled_color=colors["button_icon_disabled"]))
+            button.setIcon(icon)
+        self.workspace_layout.refresh_header()
+        self.frame_preview.set_colors(colors)
+        self.history_view.history_model.set_colors(colors)
+        if self.settings_dialog is not None:
+            self.settings_dialog.set_theme(theme)
 
     def capture_configuration(self):
         """读取当前界面为独立配置，不保存串口身份、授权信息和自动发送开关。"""

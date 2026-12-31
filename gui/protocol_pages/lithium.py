@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """lithium 协议配置页及状态绑定；不负责串口和升级。"""
 
+from gui.status_switch import StatusSwitch
 from PyQt5.QtWidgets import (
     QWidget,
     QGridLayout,
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
-    QCheckBox,
 )
 from protocol.protocol_handler import (
     PROTOCOL_LITHIUM_BMS,
@@ -40,26 +40,26 @@ class LithiumBmsPages:
         widget = QWidget()
         layout = QGridLayout(widget)
 
-        self.lithium_bms_alarm_enable_cb = QCheckBox("带故障报警功能 (D7)")
+        self.lithium_bms_alarm_enable_cb = StatusSwitch("带故障报警功能 (D7)")
         layout.addWidget(self.lithium_bms_alarm_enable_cb, 0, 0)
-        self.lithium_bms_high_temp_alarm_cb = QCheckBox("高温报警 (D6)")
+        self.lithium_bms_high_temp_alarm_cb = StatusSwitch("高温报警 (D6)")
         layout.addWidget(self.lithium_bms_high_temp_alarm_cb, 0, 1)
 
-        self.lithium_bms_low_temp_alarm_cb = QCheckBox("低温报警 (D5)")
+        self.lithium_bms_low_temp_alarm_cb = StatusSwitch("低温报警 (D5)")
         layout.addWidget(self.lithium_bms_low_temp_alarm_cb, 1, 0)
-        self.lithium_bms_soh_low_cb = QCheckBox("SOH低于60% (D4)")
+        self.lithium_bms_soh_low_cb = StatusSwitch("SOH低于60% (D4)")
         layout.addWidget(self.lithium_bms_soh_low_cb, 1, 1)
 
-        self.lithium_bms_mos_fault_cb = QCheckBox("MOS故障 (D3)")
+        self.lithium_bms_mos_fault_cb = StatusSwitch("MOS故障 (D3)")
         layout.addWidget(self.lithium_bms_mos_fault_cb, 2, 0)
-        self.lithium_bms_short_circuit_fault_cb = QCheckBox("短路故障 (D2)")
+        self.lithium_bms_short_circuit_fault_cb = StatusSwitch("短路故障 (D2)")
         layout.addWidget(self.lithium_bms_short_circuit_fault_cb, 2, 1)
 
-        self.lithium_bms_reserved_d1_cb = QCheckBox("预留位 (D1)")
+        self.lithium_bms_reserved_d1_cb = StatusSwitch("预留位 (D1)")
         self.lithium_bms_reserved_d1_cb.setEnabled(False)
         layout.addWidget(self.lithium_bms_reserved_d1_cb, 3, 0)
 
-        self.lithium_bms_reserved_d0_cb = QCheckBox("预留位 (D0)")
+        self.lithium_bms_reserved_d0_cb = StatusSwitch("预留位 (D0)")
         self.lithium_bms_reserved_d0_cb.setEnabled(False)
         layout.addWidget(self.lithium_bms_reserved_d0_cb, 3, 1)
 

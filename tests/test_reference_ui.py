@@ -90,6 +90,7 @@ class ParameterHeaderLifecycleTests(unittest.TestCase):
                 patch.object(SerialManager, "scan_ports", return_value=[]), \
                 patch.object(MainWindow, "refresh_recovery_notice"):
             window = MainWindow(settings_store=SettingsStore())
+        window.change_layout("classic")
         self.addCleanup(window.close)
         window.history_update_timer.stop()
         window.show()
@@ -268,6 +269,7 @@ class ReferenceWindowTests(unittest.TestCase):
     def test_serial_fields_and_centered_frame_button_follow_reference(self):
         """三项串口配置纵向排列，帧配置位于场景下方且水平居中。"""
         window = self.window
+        window.change_layout("classic")
         window.resize(1200, 800)
         window.show()
         _APP.processEvents()
@@ -323,6 +325,7 @@ class ReferenceWindowTests(unittest.TestCase):
     def test_icons_do_not_change_configuration_or_communication_state(self):
         """装饰绘图不推进序号、改变配置或自行启动发送。"""
         window = self.window
+        window.change_layout("classic")
         configuration = window.capture_configuration()
         for button in (window.tools_btn, window.refresh_ports_btn, window.frame_config_btn,
                        window.frame_preview.copy_button, window.clear_history_btn):

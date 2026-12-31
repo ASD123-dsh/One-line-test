@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """xinsiwei 协议配置页及状态绑定；不负责串口和升级。"""
 
+from gui.status_switch import StatusSwitch
 from PyQt5.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -10,7 +11,6 @@ from PyQt5.QtWidgets import (
     QGroupBox,
     QLabel,
     QSpinBox,
-    QCheckBox,
     QRadioButton,
     QButtonGroup,
     QScrollArea,
@@ -69,16 +69,16 @@ class XinsiweiPages:
         layout = QGridLayout(widget)
 
         # Status1位定义（根据常州新思维协议文档）
-        self.xinsiwei_reserved_d3_cb = QCheckBox("保留位 D3")
+        self.xinsiwei_reserved_d3_cb = StatusSwitch("保留位 D3")
         layout.addWidget(self.xinsiwei_reserved_d3_cb, 0, 0)
 
-        self.xinsiwei_reserved_d2_cb = QCheckBox("保留位 D2")
+        self.xinsiwei_reserved_d2_cb = StatusSwitch("保留位 D2")
         layout.addWidget(self.xinsiwei_reserved_d2_cb, 0, 1)
 
-        self.xinsiwei_reserved_d1_cb = QCheckBox("保留位 D1")
+        self.xinsiwei_reserved_d1_cb = StatusSwitch("保留位 D1")
         layout.addWidget(self.xinsiwei_reserved_d1_cb, 1, 0)
 
-        self.xinsiwei_reserved_d0_cb = QCheckBox("保留位 D0")
+        self.xinsiwei_reserved_d0_cb = StatusSwitch("保留位 D0")
         layout.addWidget(self.xinsiwei_reserved_d0_cb, 1, 1)
 
         return widget
@@ -91,25 +91,25 @@ class XinsiweiPages:
         layout.setContentsMargins(10, 10, 10, 10)  # 减少边距
 
         # Status2位定义（复用瑞轮协议的Status2定义）
-        self.hall_fault_cb = QCheckBox("霍尔故障 (D6)")
+        self.hall_fault_cb = StatusSwitch("霍尔故障 (D6)")
         layout.addWidget(self.hall_fault_cb, 0, 0)
 
-        self.throttle_fault_cb = QCheckBox("转把故障 (D5)")
+        self.throttle_fault_cb = StatusSwitch("转把故障 (D5)")
         layout.addWidget(self.throttle_fault_cb, 0, 1)
 
-        self.controller_fault_cb = QCheckBox("控制器故障 (D4)")
+        self.controller_fault_cb = StatusSwitch("控制器故障 (D4)")
         layout.addWidget(self.controller_fault_cb, 1, 0)
 
-        self.under_voltage_cb = QCheckBox("欠压保护 (D3)")
+        self.under_voltage_cb = StatusSwitch("欠压保护 (D3)")
         layout.addWidget(self.under_voltage_cb, 1, 1)
 
-        self.cruise_cb = QCheckBox("巡航 (D2)")
+        self.cruise_cb = StatusSwitch("巡航 (D2)")
         layout.addWidget(self.cruise_cb, 2, 0)
 
-        self.assist_cb = QCheckBox("助力 (D1)")
+        self.assist_cb = StatusSwitch("助力 (D1)")
         layout.addWidget(self.assist_cb, 2, 1)
 
-        self.motor_phase_loss_cb = QCheckBox("电机缺相 (D0)")
+        self.motor_phase_loss_cb = StatusSwitch("电机缺相 (D0)")
         layout.addWidget(self.motor_phase_loss_cb, 3, 0)
 
         # 添加垂直弹簧，将控件推向顶部
@@ -125,22 +125,22 @@ class XinsiweiPages:
         layout.setContentsMargins(10, 10, 10, 10)  # 减少边距
 
         # Status3位定义（复用瑞轮协议的Status3定义）
-        self.gear_four_cb = QCheckBox("四档指示 (D7)")
+        self.gear_four_cb = StatusSwitch("四档指示 (D7)")
         layout.addWidget(self.gear_four_cb, 0, 0)
 
-        self.motor_running_cb = QCheckBox("电机运行状态 (D6) - 1=运行/0=停止")
+        self.motor_running_cb = StatusSwitch("电机运行状态 (D6) - 1=运行/0=停止")
         layout.addWidget(self.motor_running_cb, 0, 1)
 
-        self.brake_cb = QCheckBox("刹车 (D5)")
+        self.brake_cb = StatusSwitch("刹车 (D5)")
         layout.addWidget(self.brake_cb, 1, 0)
 
-        self.controller_protect_cb = QCheckBox("控制器保护 (D4)")
+        self.controller_protect_cb = StatusSwitch("控制器保护 (D4)")
         layout.addWidget(self.controller_protect_cb, 1, 1)
 
-        self.regen_charging_cb = QCheckBox("滑行充电 (D3) - 1=能量回收")
+        self.regen_charging_cb = StatusSwitch("滑行充电 (D3) - 1=能量回收")
         layout.addWidget(self.regen_charging_cb, 2, 0)
 
-        self.anti_runaway_cb = QCheckBox("防飞车保护 (D2)")
+        self.anti_runaway_cb = StatusSwitch("防飞车保护 (D2)")
         layout.addWidget(self.anti_runaway_cb, 2, 1)
 
         # 三速模式
@@ -161,29 +161,29 @@ class XinsiweiPages:
         layout.setSpacing(8)  # 减少间距
         layout.setContentsMargins(10, 10, 10, 10)  # 减少边距
 
-        self.current_70_flag_cb = QCheckBox("备用 (D7)")
+        self.current_70_flag_cb = StatusSwitch("备用 (D7)")
         self.current_70_flag_cb.setEnabled(False)
         layout.addWidget(self.current_70_flag_cb, 0, 0)
 
-        self.one_key_enable_cb = QCheckBox("一键通启用 (D6)")
+        self.one_key_enable_cb = StatusSwitch("一键通启用 (D6)")
         layout.addWidget(self.one_key_enable_cb, 0, 1)
 
-        self.ekk_enable_cb = QCheckBox("EKK启用 (D5)")
+        self.ekk_enable_cb = StatusSwitch("EKK启用 (D5)")
         layout.addWidget(self.ekk_enable_cb, 1, 0)
 
-        self.over_current_cb = QCheckBox("过流保护 (D4)")
+        self.over_current_cb = StatusSwitch("过流保护 (D4)")
         layout.addWidget(self.over_current_cb, 1, 1)
 
-        self.stall_protect_cb = QCheckBox("堵转保护 (D3)")
+        self.stall_protect_cb = StatusSwitch("堵转保护 (D3)")
         layout.addWidget(self.stall_protect_cb, 2, 0)
 
-        self.reverse_cb = QCheckBox("倒车 (D2)")
+        self.reverse_cb = StatusSwitch("倒车 (D2)")
         layout.addWidget(self.reverse_cb, 2, 1)
 
-        self.electronic_brake_cb = QCheckBox("电子刹车 (D1)")
+        self.electronic_brake_cb = StatusSwitch("电子刹车 (D1)")
         layout.addWidget(self.electronic_brake_cb, 3, 0)
 
-        self.speed_limit_cb = QCheckBox("限速 (D0) - 1=限速/0=解除")
+        self.speed_limit_cb = StatusSwitch("限速 (D0) - 1=限速/0=解除")
         layout.addWidget(self.speed_limit_cb, 3, 1)
 
         # 添加垂直弹簧，将控件推向顶部
@@ -231,7 +231,7 @@ class XinsiweiPages:
         self.soc_spin.setValue(50)
         soc_layout.addWidget(self.soc_spin)
 
-        self.soc_fault_cb = QCheckBox("SOC故障")
+        self.soc_fault_cb = StatusSwitch("SOC故障")
         self.soc_fault_cb.toggled.connect(self.on_soc_fault_toggled)
         soc_layout.addWidget(self.soc_fault_cb)
         soc_widget = QWidget()

@@ -4,7 +4,7 @@
 
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -16,7 +16,7 @@ from app_settings import SettingsStore
 from gui.frame_preview import FramePreview
 from gui.main_window import MainWindow
 from gui.send_history import HistoryTableModel
-from gui.soft_theme import PALETTE, PaletteCard, soft_glass_stylesheet
+from gui.soft_theme import DARK_PALETTE, PALETTE, THEME_COLORS, PaletteCard, soft_glass_stylesheet
 from protocol.definitions import PROTOCOL_LISHEN_BMS
 from serial_comm.serial_manager import SerialManager, SerialPortDetector
 
@@ -51,14 +51,78 @@ class PaletteContrastTests(unittest.TestCase):
                  for foreground in ("data_text", "data_secondary")
                  for background in ("data_background", "changed_row", "latest_row")]
         pairs.extend((("error_text", "error_row"), ("warning_text", "data_background"), ("caption_text", "caption_start")))
-        for foreground, background in pairs:
-            with self.subTest(foreground=foreground, background=background):
-                self.assertGreaterEqual(contrast_ratio(PALETTE[foreground], PALETTE[background]), 4.5)
+        for theme, colors in THEME_COLORS.items():
+            self.assertEqual(set(colors), set(PALETTE))
+            for foreground, background in pairs:
+                with self.subTest(theme=theme, foreground=foreground, background=background):
+                    self.assertGreaterEqual(contrast_ratio(colors[foreground], colors[background]), 4.5)
 
     def test_change_latest_and_error_colors_remain_distinct(self):
         """变化、最新写入和失败保持三种语义，不用同一种颜色混淆结果。"""
         self.assertEqual(len({PALETTE[key] for key in ("changed_row", "latest_row", "error_row")}), 3)
         self.assertNotEqual(PALETTE["connected"], PALETTE["disconnected"])
+
+
+class ThemeSwitchTests(unittest.TestCase):
+    """通过实际设置按钮切换，验证原始帧、历史和循环任务不被重置。"""
+
+    def setUp(self):
+        """主窗口和外观偏好均在内存中创建，不扫描真实串口。"""
+        with patch.object(SerialPortDetector, "start_detection"), patch.object(SerialManager, "scan_ports", return_value=[]):
+            self.window = MainWindow(settings_store=SettingsStore())
+        self.window.change_layout("classic")
+        self.addCleanup(self.window.close)
+        self.window.show()
+        self.window.tools_btn.click()
+        _APP.processEvents()
+
+    def test_switch_recolors_existing_and_new_rows_without_reencoding(self):
+        """切换前的变化行、失败行和最新写入记录随主题重绘，原始字节不变。"""
+        window = self.window
+        preview = window.frame_preview
+        window.custom_radio.click()
+        frame = preview.frame_snapshot(window.current_protocol)
+        frame[2] ^= 1
+        frame[-1] ^= 0x80
+        window.set_original_frame(frame)
+        preview.table.selectRow(2)
+        window.history_view.append_lines(["[12:00] 发送失败: 断开", "[12:01] 发送成功: 08 61"])
+        history = window.history_view.history_model
+        original = window.capture_configuration()
+        for theme, colors in (("dark", DARK_PALETTE), ("light", PALETTE)):
+            with patch.object(window, "generate_protocol_frame_for_preview") as encode:
+                window.settings_dialog.theme_buttons[theme].click()
+                _APP.processEvents()
+                encode.assert_not_called()
+            self.assertEqual(window.capture_configuration(), original)
+            self.assertEqual(preview.frame_snapshot(window.current_protocol), frame)
+            self.assertEqual(preview.table.currentRow(), 2)
+            self.assertEqual(preview.table.item(2, 1).background().color(), QColor(colors["changed_row"]))
+            self.assertEqual(preview.table.item(2, 1).foreground().color(), QColor(colors["data_text"]))
+            self.assertEqual(history.data(history.index(0, 1), Qt.BackgroundRole), QColor(colors["error_row"]))
+            self.assertEqual(history.data(history.index(1, 2), Qt.BackgroundRole), QColor(colors["latest_row"]))
+            self.assertEqual(history.data(history.index(1, 2)), "08 61")
+
+    def test_theme_switch_keeps_live_cycle_and_next_edit(self):
+        """使用内存串口，换色不额外发送或重启定时器，下一周期仍读取动态参数。"""
+        window = self.window
+        window.custom_radio.click()
+        window.interval_spin.setValue(5000)
+        manager = window.serial_manager
+        manager.serial_port = Mock(port="TEST", is_open=False)
+        manager.is_connected = True
+        window.toggle_cyclic_send()
+        provider = manager.cyclic_frame_provider
+        with patch.object(manager.send_timer, "start") as start:
+            window.settings_dialog.theme_buttons["dark"].click()
+            window.settings_dialog.close()
+            start.assert_not_called()
+        self.assertTrue(manager.is_cyclic_sending())
+        self.assertIs(manager.cyclic_frame_provider, provider)
+        manager.serial_port.write.assert_not_called()
+        window.tcs_status_cb.setChecked(True)
+        self.assertEqual(provider()[2] & 1, 1)
+        self.assertEqual(window.frame_preview.table.item(2, 1).background().color(), QColor(DARK_PALETTE["changed_row"]))
 
 
 class PaletteCardTests(unittest.TestCase):
@@ -150,6 +214,7 @@ class DataPaletteTests(unittest.TestCase):
         """换色仍是原六个区域，不新增页签、改变发送间隔或自动连接。"""
         with patch.object(SerialPortDetector, "start_detection"), patch.object(SerialManager, "scan_ports", return_value=[]):
             window = MainWindow(settings_store=SettingsStore())
+            window.change_layout("classic")
             self.addCleanup(window.close)
             self.assertEqual(len([card for card in window.findChildren(PaletteCard) if card.property("card")]), 6)
             self.assertEqual(window.status_tabs.count(), 5)

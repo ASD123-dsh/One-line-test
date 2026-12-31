@@ -1,6 +1,24 @@
 <!-- 2026-10-19 菜单合并记录：需求、兼容边界、源码验证及本地重打包状态。 -->
 # 配置、诊断、更新与扫码反馈统一入口
 
+## 2026-12-31 V1.59.1 界面与外观设置
+
+- 原菜单入口多、串口参数占用常驻空间。新版收起串口参数，状态开关和字节矩阵
+  复用原控件及帧快照；右上角设置可切回经典界面。布局与深浅色独立记忆。
+- 版本与偏好：`app_info.py`、`app_settings.py`。界面在 `gui/`：
+  `main_window.py`、`workspace.py`、`settings_panel.py`、`settings_dialog.py`、
+  `feedback_dialog.py`、`modern_theme.py`、`soft_theme.py`、`ui_icons.py`、
+  `protocol_selector.py`、`protocol_tabs.py`、`status_switch.py`、`frame_preview.py`、
+  `byte_matrix.py`、`send_history.py`。其中 `protocol_pages/` 的 `common_forms.py`、
+  `lithium.py`、`luyuan.py`、`xinchi.py`、`xinsiwei.py` 只替换开关控件。
+- 回归在 `tests/`：`test_workspace.py`、`test_classic_palette.py`、`test_reference_ui.py`、
+  `test_settings_diagnostics.py`、`test_soft_ui.py`、`test_ui_icon_rendering.py`、
+  `test_update_dialog.py`。文档：`README.md`、本文、`docs/releasing.md`、`docs/releases/v1.59.1.md`。
+- 用户已确认本地界面测试正常；正式包不含独立开发中的包组与发送进度改动。
+  自动化复核范围见发布归档的打包记录，实物串口与客户环境升级需另行验收。
+
+## 历史记录
+
 本页保留 2026-10-19 的源码及本地打包阶段记录。用户于 2026-10-20 确认优化和菜单
 测试正常并授权提交、合并与发布；最新发行说明见 [V1.58.3](releases/v1.58.3.md)。
 以下“未提交/未发布”和本地包路径均为当时状态，不表示最新发布状态。发布成功后，

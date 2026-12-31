@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """luyuan 协议配置页及状态绑定；不负责串口和升级。"""
 
+from gui.status_switch import StatusSwitch
 from PyQt5.QtWidgets import (
     QWidget,
     QGridLayout,
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
-    QCheckBox,
 )
 from protocol.protocol_handler import (
     PROTOCOL_LUYUAN_BMS,
@@ -40,28 +40,28 @@ class LuyuanBmsPages:
         widget = QWidget()
         layout = QGridLayout(widget)
 
-        self.luyuan_charge_mos_cb = QCheckBox("充电MOS状态 (D7)")
+        self.luyuan_charge_mos_cb = StatusSwitch("充电MOS状态 (D7)")
         layout.addWidget(self.luyuan_charge_mos_cb, 0, 0)
-        self.luyuan_discharge_mos_cb = QCheckBox("放电MOS状态 (D6)")
+        self.luyuan_discharge_mos_cb = StatusSwitch("放电MOS状态 (D6)")
         layout.addWidget(self.luyuan_discharge_mos_cb, 0, 1)
 
-        self.luyuan_predischarge_mos_cb = QCheckBox("预放电MOS (D5)")
+        self.luyuan_predischarge_mos_cb = StatusSwitch("预放电MOS (D5)")
         layout.addWidget(self.luyuan_predischarge_mos_cb, 1, 0)
-        self.luyuan_charge_enable_cb = QCheckBox("充电允许 (D4)")
+        self.luyuan_charge_enable_cb = StatusSwitch("充电允许 (D4)")
         layout.addWidget(self.luyuan_charge_enable_cb, 1, 1)
 
-        self.luyuan_charger_connected_cb = QCheckBox("充电器连接状态 (D3)")
+        self.luyuan_charger_connected_cb = StatusSwitch("充电器连接状态 (D3)")
         layout.addWidget(self.luyuan_charger_connected_cb, 2, 0)
 
-        self.luyuan_reserved_d2_cb = QCheckBox("Reserved (D2)")
+        self.luyuan_reserved_d2_cb = StatusSwitch("Reserved (D2)")
         self.luyuan_reserved_d2_cb.setEnabled(False)
         layout.addWidget(self.luyuan_reserved_d2_cb, 2, 1)
 
-        self.luyuan_reserved_d1_cb = QCheckBox("Reserved (D1)")
+        self.luyuan_reserved_d1_cb = StatusSwitch("Reserved (D1)")
         self.luyuan_reserved_d1_cb.setEnabled(False)
         layout.addWidget(self.luyuan_reserved_d1_cb, 3, 0)
 
-        self.luyuan_reserved_d0_cb = QCheckBox("Reserved (D0)")
+        self.luyuan_reserved_d0_cb = StatusSwitch("Reserved (D0)")
         self.luyuan_reserved_d0_cb.setEnabled(False)
         layout.addWidget(self.luyuan_reserved_d0_cb, 3, 1)
 

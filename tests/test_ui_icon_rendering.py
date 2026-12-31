@@ -80,6 +80,7 @@ class IconWindowTests(unittest.TestCase):
             stub.start()
             self.addCleanup(stub.stop)
         self.window = MainWindow(settings_store=SettingsStore())
+        self.window.change_layout("classic")
         self.window.resize(1200, 800)
         self.window.show()
         _APP.processEvents()

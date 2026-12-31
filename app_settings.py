@@ -17,8 +17,13 @@ from protocol.models import StatusBits
 from protocol.protocol_handler import ProtocolHandler
 
 MAX_CONFIG_BYTES = 1024 * 1024
+MAX_THEME_BYTES = 256
 MAX_PACKET_FRAMES = 256
 BAUD_RATES = (9600, 19200, 38400, 57600, 115200)
+DEFAULT_THEME = "light"
+THEMES = (DEFAULT_THEME, "dark")
+DEFAULT_LAYOUT = "modern"
+LAYOUTS = (DEFAULT_LAYOUT, "classic")
 
 
 def read_config(path):
@@ -99,6 +104,11 @@ def write_config(path, data):
     raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
     if len(raw) > MAX_CONFIG_BYTES:
         raise ValueError("配置过大，未保存")
+    _write_atomic(path, raw)
+
+
+def _write_atomic(path, raw):
+    """配置与外观各自原子写入，写入失败时保留原文件。"""
     path = Path(path)
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError("配置路径不是普通文件")
@@ -119,6 +129,49 @@ class SettingsStore:
         """保存精确文件位置，不在构造时写盘。"""
         self.path = Path(path) if path is not None else None
         self._data = None
+        self._theme = DEFAULT_THEME
+        self._layout = DEFAULT_LAYOUT
+        self._theme_path = self.path.with_suffix(".appearance.json") if self.path is not None else None
+
+    def load_appearance(self):
+        """兼容只存深浅色的旧文件；布局与测试配置、串口和记忆开关无关。"""
+        if self._theme_path is None:
+            return self._theme, self._layout
+        try:
+            with self._theme_path.open("rb") as source:
+                raw = source.read(MAX_THEME_BYTES + 1)
+        except FileNotFoundError:
+            return DEFAULT_THEME, DEFAULT_LAYOUT
+        if len(raw) > MAX_THEME_BYTES:
+            raise ValueError("外观设置文件过大")
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict) or data.get("theme") not in THEMES:
+            raise ValueError("不支持的界面风格")
+        layout = data.get("layout", DEFAULT_LAYOUT)
+        if layout not in LAYOUTS:
+            layout = DEFAULT_LAYOUT
+        return data["theme"], layout
+
+    def load_theme(self):
+        """保留既有的主题读取入口。"""
+        return self.load_appearance()[0]
+
+    def save_theme(self, theme):
+        """仅改变配色，保留已保存的界面布局。"""
+        self._save_appearance(theme, self.load_appearance()[1])
+
+    def save_layout(self, layout):
+        """仅改变布局，保留已保存的配色。"""
+        self._save_appearance(self.load_theme(), layout)
+
+    def _save_appearance(self, theme, layout):
+        """完整写入两项本机外观偏好，不覆盖损坏的配置原件。"""
+        if theme not in THEMES or layout not in LAYOUTS:
+            raise ValueError("不支持的界面风格")
+        if self._theme_path is not None:
+            _write_atomic(self._theme_path, json.dumps({"theme": theme, "layout": layout}).encode("utf-8"))
+        self._theme = theme
+        self._layout = layout
 
     def load(self):
         """不存在或未开启记忆时不自动应用配置。"""

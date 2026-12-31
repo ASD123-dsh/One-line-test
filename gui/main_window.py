@@ -15,7 +15,7 @@ from pathlib import Path
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QGroupBox, QLabel, QComboBox, QPushButton, QSpinBox, QDoubleSpinBox,
-    QCheckBox, QRadioButton, QButtonGroup, QTextEdit, QLineEdit,
+    QCheckBox, QButtonGroup, QTextEdit, QLineEdit,
     QMessageBox, QSplitter, QFrame, QScrollArea, QTabWidget,
     QStatusBar, QDialog, QApplication, QToolButton
 )
@@ -58,9 +58,10 @@ from gui.settings_panel import SettingsPanel
 from gui.frame_preview import FramePreview
 from gui.protocol_selector import ProtocolSelector
 from gui.protocol_tabs import ProtocolTabs
-from gui.soft_theme import PaletteCard, soft_glass_stylesheet, set_badge_tone, set_visual_property
+from gui.soft_theme import PaletteCard, set_badge_tone, set_visual_property
 from gui.send_history import SendHistoryView
-from gui.ui_icons import GripSplitter, StatusBadge, button_icon, ui_icon
+from gui.ui_icons import GripSplitter, StatusBadge, ui_icon
+from gui.workspace import ScenarioButton, WorkspaceLayout
 from app_paths import user_data_directory
 from app_settings import SettingsStore
 from diagnostics import LOGGER
@@ -196,7 +197,8 @@ class MainWindow(
         # 创建状态栏
         self.create_status_bar()
 
-        self.setStyleSheet(soft_glass_stylesheet())
+        self.workspace_layout = WorkspaceLayout(self, main_layout, title_bar, content_layout)
+        self.load_theme()
         self._fit_initial_screen()
         self._schedule_preview_fit()
 
@@ -218,7 +220,7 @@ class MainWindow(
                   available.top() + max(0, (available.height() - height - 30) // 2))
 
     def create_window_action_bar(self) -> QFrame:
-        """创建右上角操作栏，使用一个菜单集中提供配置、诊断和帮助入口。"""
+        """创建右上角操作栏，设置页与 AI 连接提示各自独立。"""
         bar = QFrame()
         bar.setObjectName("windowActionBar")
         bar.setFixedHeight(34)
@@ -227,10 +229,6 @@ class MainWindow(
         layout.setContentsMargins(16, 0, 14, 0)
         layout.setSpacing(10)
 
-        title_label = QLabel("AD仪表一线通协议测试工具")
-        title_label.setObjectName("windowActionTitle")
-        # 系统标题栏已有工具名称，参考图内的操作栏只保留右侧菜单。
-        title_label.hide()
         layout.addStretch()
 
         self.ai_status_btn = QToolButton()
@@ -243,12 +241,10 @@ class MainWindow(
         layout.addWidget(self.ai_status_btn)
 
         self.tools_btn = self.create_tools_button()
-        self.tools_btn.setIcon(ui_icon("settings"))
         self.tools_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.tools_btn.setCursor(Qt.PointingHandCursor)
-        # 合并菜单后保留原控件引用名称，避免调用方因入口调整而失效。
+        # 保留工具按钮的旧引用，按钮不再绑定下拉菜单。
         self.feedback_btn = self.tools_btn
-        self.help_menu = self.tools_btn.menu()
         layout.addWidget(self.tools_btn)
 
         return bar
@@ -297,7 +293,6 @@ class MainWindow(
 
     def _refresh_ai_connection_badge(self):
         """仅在申请、获准或实际操作时显示机器人；监听中不冒充AI已连接。"""
-        from gui.soft_theme import PALETTE
         state = self.ai_controller.connection_state()
         labels = {"pending": ("AI申请中", "warning"), "working": ("AI测试中", "running"),
                   "connected": ("AI连接中", "ready"), "idle": ("AI已授权", "muted")}
@@ -305,8 +300,7 @@ class MainWindow(
             text, tone = labels[state["state"]]
             self.ai_status_btn.setText(text)
             set_visual_property(self.ai_status_btn, "badgeTone", tone)
-            color = PALETTE[{"warning": "badge_running", "running": "badge_running", "ready": "badge_ready", "muted": "badge_muted"}[tone]]
-            self.ai_status_btn.setIcon(ui_icon("robot", color, 18))
+            self._refresh_ai_status_icon()
             access = "可控制" if state["write_authorized"] else "只读" if state["state"] != "pending" else "等待你确认"
             self.ai_status_btn.setToolTip(f"本机AI：{access}；点击管理或断开本次连接。空闲不代表持续网络连接。")
             self.ai_status_btn.show()
@@ -315,6 +309,12 @@ class MainWindow(
         dialog = self.ai_connection_dialog
         if dialog is not None and state["request_id"] != dialog.request_id:
             dialog.dismiss()
+
+    def _refresh_ai_status_icon(self):
+        """换色只读当前徽标，不重新查询、授权或断开 AI 连接。"""
+        tone = self.ai_status_btn.property("badgeTone")
+        color = self.theme_colors.get(f"badge_{tone}", self.theme_colors["badge_muted"])
+        self.ai_status_btn.setIcon(ui_icon("robot", color, 18))
 
     def _ai_dialog_finished(self, result):
         """设置窗口关闭不自动中断已授权任务；主窗口关闭仍会停服并撤销权限。"""
@@ -326,7 +326,7 @@ class MainWindow(
             self.ai_controller.manual_takeover(stop=stop)
 
     def show_update_dialog(self):
-        """用户点击菜单后检测更新，后台下载完成后再由用户确认升级。"""
+        """用户点击检测更新后开始检查，后台下载完成后再由用户确认升级。"""
         self.refresh_recovery_notice()
         if self._recovery_notice:
             self.show_recovery_guidance()
@@ -359,26 +359,27 @@ class MainWindow(
         layout.setSpacing(10)
 
         # 串口配置区
-        serial_group = self.create_serial_config_group()
-        layout.addWidget(serial_group)
+        self.serial_group = self.create_serial_config_group()
+        layout.addWidget(self.serial_group)
 
         # 场景选择区
-        scenario_group = self.create_scenario_group()
-        layout.addWidget(scenario_group)
+        self.scenario_panel = self.create_scenario_group()
+        layout.addWidget(self.scenario_panel)
 
         # Status位配置区
         status_group = self.create_status_config_group()
         layout.addWidget(status_group, 1)
 
         # 发送控制区
-        send_group = self.create_send_control_group()
-        layout.addWidget(send_group)
+        self.send_group = self.create_send_control_group()
+        layout.addWidget(self.send_group)
 
         return panel
 
     def create_serial_config_group(self) -> QGroupBox:
         """创建串口配置组"""
         group = PaletteCard("串口配置")
+        group.setObjectName("serialFields")
         group.setProperty("card", True)
         layout = QGridLayout(group)
         layout.setContentsMargins(12, 12, 12, 10)
@@ -392,7 +393,6 @@ class MainWindow(
         layout.addWidget(self.port_combo, 0, 1)
 
         self.refresh_ports_btn = QPushButton("刷新")
-        self.refresh_ports_btn.setIcon(button_icon("refresh"))
         self.refresh_ports_btn.clicked.connect(self.refresh_ports)
         layout.addWidget(self.refresh_ports_btn, 0, 2)
 
@@ -432,6 +432,7 @@ class MainWindow(
         """统一收紧 Status 页签内部布局，避免选项间空白过大。"""
         for index in range(self.status_tabs.count()):
             self._compact_status_layout_tree(self.status_tabs.page_content(index), is_root=True)
+        self.status_tabs.apply_layout(getattr(self, "ui_layout", "classic") == "modern")
 
     def _last_used_grid_row(self, layout: QGridLayout) -> int:
         """返回当前网格布局中实际使用到的最后一行。"""
@@ -526,6 +527,7 @@ class MainWindow(
 
         # 协议选择
         protocol_layout = QHBoxLayout()
+        self.protocol_row = protocol_layout
         protocol_label = QLabel("协议列表:")
         protocol_label.setMinimumWidth(96)
         protocol_layout.addWidget(protocol_label)
@@ -535,7 +537,6 @@ class MainWindow(
         self.protocol_combo.currentTextChanged.connect(self.on_protocol_changed)
         protocol_layout.addWidget(self.protocol_combo, 1)
         self.frame_config_btn = QPushButton("帧配置")
-        self.frame_config_btn.setIcon(button_icon("file"))
         self.frame_config_btn.setFixedWidth(150)
         self.frame_config_btn.setEnabled(False)
         self.frame_config_btn.clicked.connect(self.open_frame_config)
@@ -543,27 +544,29 @@ class MainWindow(
 
         # 预设场景
         preset_layout = QHBoxLayout()
+        self.scenario_row = preset_layout
         self.scenario_group = QButtonGroup()
 
-        self.normal_radio = QRadioButton("正常运行")
+        self.normal_radio = ScenarioButton("正常运行")
         self.normal_radio.setChecked(True)
         self.scenario_group.addButton(self.normal_radio, 0)
         preset_layout.addWidget(self.normal_radio)
 
-        self.recovery_radio = QRadioButton("能量回收")
+        self.recovery_radio = ScenarioButton("能量回收")
         self.scenario_group.addButton(self.recovery_radio, 1)
         preset_layout.addWidget(self.recovery_radio)
 
-        self.fault_radio = QRadioButton("故障场景")
+        self.fault_radio = ScenarioButton("故障场景")
         self.scenario_group.addButton(self.fault_radio, 2)
         preset_layout.addWidget(self.fault_radio)
 
-        self.custom_radio = QRadioButton("数据自定义")
+        self.custom_radio = ScenarioButton("数据自定义")
         self.scenario_group.addButton(self.custom_radio, 3)
         preset_layout.addWidget(self.custom_radio)
 
         layout.addLayout(preset_layout)
         frame_layout = QHBoxLayout()
+        self.frame_row = frame_layout
         frame_layout.addStretch()
         frame_layout.addWidget(self.frame_config_btn)
         frame_layout.addStretch()
@@ -628,6 +631,11 @@ class MainWindow(
         sections = {"Status1": "运行指示", "Status2": "故障状态", "Status3": "运行状态", "Status4": "功能状态", "Status5-9": "运行数据"}
         title = sections.get(page, "状态参数") + " · " + page
         self.status_tabs.set_page_context(title, hint)
+        if getattr(self, "ui_layout", "classic") == "modern":
+            # 新版不重复显示常规提示，手工帧仍要明确标出并保留原始字节警告。
+            self.parameter_mode_label.setVisible(edit is not None)
+            if hasattr(self, "parameter_hint"):
+                self.parameter_hint.setVisible(edit is not None)
 
     def create_send_control_group(self) -> QGroupBox:
         """创建发送控制组"""
@@ -640,6 +648,7 @@ class MainWindow(
 
         # 发送间隔
         interval_row = QHBoxLayout()
+        self.interval_row = interval_row
         interval_row.addWidget(QLabel("发送间隔 (ms):"))
         self.interval_spin = QSpinBox()
         self.interval_spin.setRange(
@@ -692,6 +701,7 @@ class MainWindow(
         self.send_statistics_label.setToolTip("统计为软件写入驱动的结果和调用间隔，不代表单线侧波形的实测周期。")
         self.send_statistics_label.setWordWrap(True)
         statistics_row = QHBoxLayout()
+        self.statistics_row = statistics_row
         statistics_row.addWidget(self.send_statistics_label, 1)
         layout.addLayout(statistics_row, 3, 0, 1, 2)
 
@@ -732,9 +742,9 @@ class MainWindow(
 
         # 控制按钮
         history_controls = QHBoxLayout()
+        self.history_controls = history_controls
         self.clear_history_btn = QPushButton("清空记录")
         self.clear_history_btn.setObjectName("clearHistoryButton")
-        self.clear_history_btn.setIcon(button_icon("trash"))
         self.clear_history_btn.clicked.connect(self.clear_send_history)
         history_controls.addWidget(self.clear_history_btn)
 
@@ -780,10 +790,20 @@ class MainWindow(
     def _fit_preview_height(self):
         """按当前帧字节数利用空间；小窗口仍允许表格滚动，历史不会被挤没。"""
         self._preview_fit_pending = False
-        if self._monitor_user_sized or self.frame_preview.views.currentIndex() != 0:
+        if self._monitor_user_sized:
             return
         sizes = self.monitor_splitter.sizes()
         if len(sizes) != 2 or not all(sizes):
+            return
+        if self.frame_preview.showing_matrix():
+            width = self.frame_preview.matrix_scroll.viewport().width()
+            required = self.frame_preview.matrix.height_for_width(width) + 90
+            height = max(required, int(sum(sizes) * 0.42))
+            height = min(height, sum(sizes) - self.history_group.minimumSizeHint().height())
+            if abs(sizes[0] - height) > 2:
+                self.monitor_splitter.setSizes([height, sum(sizes) - height])
+            return
+        if self.frame_preview.views.currentIndex() != 0:
             return
         table = self.frame_preview.table
         required = sum(table.rowHeight(row) for row in range(table.rowCount()))
@@ -808,11 +828,13 @@ class MainWindow(
         # 添加状态信息
         self.status_bar.showMessage("就绪")
         measurement_hint = QLabel("软件写入统计 · 非物理层实测")
+        self.measurement_hint = measurement_hint
         measurement_hint.setProperty("muted", True)
         self.status_bar.addPermanentWidget(measurement_hint, 1)
 
         # 添加版本信息
         version_label = QLabel(f"软件: V{APP_VERSION}  |  协议: V{PROTOCOL_VERSION}")
+        self.version_label = version_label
         self.status_bar.addPermanentWidget(version_label)
 
     def connect_signals(self):
@@ -992,6 +1014,7 @@ class MainWindow(
         self.active_send_mode = None
 
         self.status_bar.showMessage(f"串口 {port_name} 连接成功")
+        self.workspace_layout.set_connected_port(port_name)
 
     @pyqtSlot(str)
     def on_port_disconnected(self, port_name):
@@ -1017,6 +1040,7 @@ class MainWindow(
         set_badge_tone(self.send_status, "muted")
 
         self.status_bar.showMessage(f"串口 {port_name} 已断开")
+        self.workspace_layout.set_connected_port(None)
 
     @pyqtSlot(int)
     def on_tosc_changed(self, value):
@@ -1691,7 +1715,7 @@ class MainWindow(
         notice = inspect_recovery(Path(sys.executable).resolve().parent)
         self._recovery_notice = notice.message if notice is not None else ""
         if notice is not None:
-            self.status_bar.showMessage("检测到更新事务记录，请从“配置 / 诊断”查看恢复指引")
+            self.status_bar.showMessage("检测到更新事务记录，请从“设置”查看升级恢复指引")
 
     def on_send_statistics(self, statistics):
         """显示真实写入统计，详细信息通过诊断导出，不逐帧刷新历史文本。"""
@@ -1711,6 +1735,8 @@ class MainWindow(
             self.status_bar.showMessage("串口仍在完成当前帧，请稍后再次关闭窗口", 5000)
             event.ignore()
             return
+        if self.settings_dialog is not None:
+            self.settings_dialog.close()
         self.save_remembered_configuration()
         # 停止历史更新定时器
         if hasattr(self, 'history_update_timer'):

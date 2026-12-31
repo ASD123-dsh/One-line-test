@@ -6,13 +6,14 @@ import hashlib
 import io
 import json
 import os
+import ssl
 import stat
 import unittest
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from app_info import (
     APP_EXE_NAME, APP_ID, APP_NAME, GITHUB_REPOSITORY,
@@ -25,10 +26,12 @@ from updating import controller, installer, package, releases
 class FakeResponse(io.BytesIO):
     """模拟具有下载地址的网络响应。"""
 
-    def __init__(self, data, url):
-        """记录响应数据和最终下载地址。"""
+    def __init__(self, data, url, status=200, headers=None):
+        """记录响应数据、下载地址以及服务器实际返回的区间。"""
         super().__init__(data)
         self.url = url
+        self.status = status
+        self.headers = headers or {}
 
     def geturl(self):
         """返回模拟的最终 HTTPS 地址。"""
@@ -97,18 +100,21 @@ class ReleaseTests(unittest.TestCase):
             data[key] = True
             self.assertIsNone(releases.parse_release(data, "1.57.0"))
 
-    def test_metadata_request_and_no_releases_response(self):
-        """公开接口不携带令牌，未发布版本和请求限流有明确处理。"""
+    def test_metadata_request_and_missing_release(self):
+        """公开检测不携带令牌；仓库或附件不可用时不能误报已是最新版。"""
         response = FakeResponse(json.dumps(release_data()).encode(), "https://api.github.com/test")
         opener = Mock(return_value=response)
         self.assertEqual(releases.fetch_latest_release("1.57.0", opener).version, "1.58.0")
         request = opener.call_args[0][0]
         self.assertNotIn("Authorization", request.headers)
         opener = Mock(side_effect=HTTPError(request.full_url, 404, "Not Found", {}, None))
-        self.assertIsNone(releases.fetch_latest_release(opener=opener))
+        with self.assertRaisesRegex(releases.UpdateError, "404"):
+            releases.fetch_latest_release(opener=opener)
+        opener.assert_called_once()
         opener = Mock(side_effect=HTTPError(request.full_url, 403, "Forbidden", {}, None))
         with self.assertRaisesRegex(releases.UpdateError, "受到限制"):
             releases.fetch_latest_release(opener=opener)
+        opener.assert_called_once()
 
     def test_insecure_or_foreign_redirect_is_rejected(self):
         """下载重定向不能改用明文连接或其他站点。"""
@@ -184,6 +190,140 @@ class ReleaseTests(unittest.TestCase):
                 data["assets"].append(managed)
             with self.subTest(duplicate=duplicate), self.assertRaises(releases.UpdateError):
                 releases.parse_release(data, "1.57.0")
+
+
+class UpdateNetworkTests(unittest.TestCase):
+    """离线模拟主备入口、断线续传和拒绝更新的边界。"""
+
+    def setUp(self):
+        """使用临时目录和无等待的重试，所有网络响应都由测试提供。"""
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.output = Path(temporary.name) / "release.zip"
+        sleep = patch("updating.transport.time.sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+        self.body = b"abcdefgh"
+        self.data = release_data(payload=self.body)
+        self.data["assets"][0]["id"] = 123
+        self.release = releases.parse_release(self.data, "1.57.0")
+        self.url = self.release.download_url
+        self.name = releases.asset_name_for_version(self.release.version, managed=True)
+
+    def test_api_timeout_uses_exact_official_release_and_managed_checksum(self):
+        """主接口超时后，备用检测只读取正式标签、专属包校验文件和包大小。"""
+        checksum = f"{self.release.sha256}  {self.name}\r\n".encode("ascii")
+        url = f"{releases.RELEASES_WEB}/download/v1.58.0/{self.name}"
+        opener = Mock(side_effect=[
+            URLError(TimeoutError()), FakeResponse(b"", self.release.page_url),
+            FakeResponse(checksum, url + ".sha256"),
+            FakeResponse(b"a", url, 206, {"Content-Range": "bytes 0-0/8", "Content-Length": "1"}),
+        ])
+        status = Mock()
+        release = releases.fetch_latest_release("1.57.0", opener, status=status)
+        self.assertEqual((release.sha256, release.size), (self.release.sha256, len(self.body)))
+        self.assertEqual(release.download_url, url)
+        requests = [call.args[0] for call in opener.call_args_list]
+        self.assertEqual([request.full_url for request in requests], [
+            releases.RELEASES_API + "/latest", releases.RELEASES_WEB + "/latest",
+            url + ".sha256", url,
+        ])
+        self.assertEqual(requests[-1].get_header("Range"), "bytes=0-0")
+        self.assertTrue(all(not req.has_header("Authorization") for req in requests))
+        self.assertIn("备用入口", status.call_args.args[0])
+
+    def test_backup_skips_same_version_and_rejects_unrelated_sources(self):
+        """同版本不请求附件，不接受其他仓库、预发布标签或不匹配的附件名。"""
+        opener = Mock(side_effect=[TimeoutError(), FakeResponse(b"", self.release.page_url)])
+        self.assertIsNone(releases.fetch_latest_release("1.58.0", opener))
+        for page in ("https://github.com/other/repo/releases/tag/v1.59.0",
+                     self.release.page_url + "-beta", "https://other.example/v1.58.0"):
+            with self.subTest(page=page), self.assertRaises(releases.UpdateError):
+                opener = Mock(side_effect=[TimeoutError(), FakeResponse(b"", page)])
+                releases.fetch_latest_release("1.57.0", opener)
+        wrong = f"{self.release.sha256}  other.zip\n".encode("ascii")
+        opener = Mock(side_effect=[TimeoutError(), FakeResponse(b"", self.release.page_url),
+                                   FakeResponse(wrong, self.url)])
+        with self.assertRaisesRegex(releases.UpdateError, "SHA-256"):
+            releases.fetch_latest_release("1.57.0", opener)
+        self.assertEqual(opener.call_count, 3)
+
+    def test_retries_are_bounded_and_cancellable(self):
+        """两条线路均不通时限制尝试次数，取消退避后不再发起请求。"""
+        opener = Mock(side_effect=TimeoutError())
+        with self.assertRaisesRegex(releases.UpdateError, "超时"):
+            releases.fetch_latest_release(opener=opener)
+        self.assertEqual(opener.call_count, 3)
+        self.sleep.reset_mock()
+        opener.reset_mock()
+        with self.assertRaises(releases.UpdateCancelled):
+            releases.fetch_latest_release(opener=opener, cancelled=lambda: self.sleep.called)
+        opener.assert_called_once()
+
+    def test_no_retries_on_security_or_access_errors(self):
+        """证书、限流和摘要错误直接停止，不切换网站或泄露底层异常。"""
+        for error in (URLError(ssl.SSLCertVerificationError("private detail")),
+                      HTTPError(self.url, 429, "private detail", {}, None),
+                      HTTPError(self.url, 503, "private detail", {"Retry-After": "60"}, None)):
+            opener = Mock(side_effect=error)
+            with self.subTest(error=type(error)), self.assertRaises(releases.UpdateError) as caught:
+                releases.fetch_latest_release(opener=opener)
+            self.assertNotIn("private detail", str(caught.exception))
+            opener.assert_called_once()
+        self.data["assets"][0]["digest"] = ""
+        opener = Mock(return_value=FakeResponse(json.dumps(self.data).encode(), self.url))
+        with self.assertRaisesRegex(releases.UpdateError, "SHA-256"):
+            releases.fetch_latest_release("1.57.0", opener)
+        opener.assert_called_once()
+
+    def test_partial_download_continues_on_official_asset_api(self):
+        """读到一半被断开后，从实际写入位置续传，完整校验不能忽略已写入的数据。"""
+        first = FakeResponse(b"", self.url)
+        first.read = Mock(side_effect=[self.body[:3], ConnectionResetError()])
+        second = FakeResponse(self.body[3:], self.url, 206, {"Content-Range": "bytes 3-7/8"})
+        opener = Mock(side_effect=[first, second])
+        progress = Mock()
+        releases.download_release(self.release, self.output, progress=progress, opener=opener)
+        request = opener.call_args.args[0]
+        self.assertEqual(request.full_url, releases.RELEASES_API + "/assets/123")
+        self.assertEqual(request.get_header("Range"), "bytes=3-")
+        self.assertEqual(request.get_header("Accept"), "application/octet-stream")
+        self.assertEqual([call.args for call in progress.call_args_list], [(3, 8), (8, 8)])
+        self.assertEqual(self.output.read_bytes(), self.body)
+        self.assertTrue(first.closed and second.closed)
+
+    def test_full_response_to_range_restarts_safely(self):
+        """服务器忽略 Range 时清空旧前缀和哈希，不能拼接重复字节。"""
+        opener = Mock(side_effect=[FakeResponse(b"old", self.url), FakeResponse(self.body, self.url)])
+        progress = Mock()
+        releases.download_release(self.release, self.output, progress=progress, opener=opener)
+        self.assertEqual(self.output.read_bytes(), self.body)
+        self.assertEqual([call.args for call in progress.call_args_list], [(3, 8), (0, 8), (8, 8)])
+
+    def test_malformed_or_corrupt_resumes_are_never_installed(self):
+        """分段起止、总长、实际内容任何一项不符都停止并清理半成品。"""
+        for interval in ("bytes 2-7/8", "bytes 3-6/8", "bytes 3-7/9", "", "bytes 3-7/8"):
+            opener = Mock(side_effect=[
+                FakeResponse(self.body[:3], self.url),
+                FakeResponse(b"wrong", self.url, 206, {"Content-Range": interval}),
+            ])
+            with self.subTest(interval=interval), self.assertRaises(releases.UpdateError):
+                releases.download_release(self.release, self.output, opener=opener)
+            self.assertFalse(self.output.exists())
+            self.assertEqual(opener.call_count, 2)
+
+    def test_cancel_and_disk_errors_do_not_retry_or_overwrite_existing_files(self):
+        """等待续传时取消要删除本次文件；本地重名文件不能覆盖或清理。"""
+        opener = Mock(return_value=FakeResponse(self.body[:3], self.url))
+        with self.assertRaises(releases.UpdateCancelled):
+            releases.download_release(self.release, self.output, opener=opener,
+                                      cancelled=lambda: self.sleep.called)
+        self.assertFalse(self.output.exists())
+        self.output.write_bytes(b"keep")
+        with self.assertRaises(releases.UpdateError):
+            releases.download_release(self.release, self.output, opener=opener)
+        self.assertEqual(self.output.read_bytes(), b"keep")
+        opener.assert_called_once()
 
 
 class PackageTests(unittest.TestCase):

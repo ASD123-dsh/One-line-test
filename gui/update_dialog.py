@@ -20,6 +20,7 @@ class UpdateWorker(QThread):
     release_found = pyqtSignal(object)
     package_ready = pyqtSignal(object)
     progress = pyqtSignal(int, int)
+    network_status = pyqtSignal(str)
     failed = pyqtSignal(str)
     cancelled = pyqtSignal()
 
@@ -34,12 +35,15 @@ class UpdateWorker(QThread):
         try:
             check_cancelled(self.isInterruptionRequested)
             if self.release is None:
-                release = fetch_latest_release()
+                release = fetch_latest_release(
+                    cancelled=self.isInterruptionRequested, status=self.network_status.emit
+                )
                 check_cancelled(self.isInterruptionRequested)
                 self.release_found.emit(release)
             else:
                 prepared = prepare_update(
-                    self.release, self.progress.emit, self.isInterruptionRequested
+                    self.release, self.progress.emit, self.isInterruptionRequested,
+                    status=self.network_status.emit,
                 )
                 check_cancelled(self.isInterruptionRequested)
                 self.package_ready.emit(prepared)
@@ -125,6 +129,7 @@ class UpdateDialog(QDialog):
         worker.release_found.connect(self._on_release_found)
         worker.package_ready.connect(self._on_package_ready)
         worker.progress.connect(self._on_progress)
+        worker.network_status.connect(self._on_network_status)
         worker.failed.connect(self._on_failure)
         worker.cancelled.connect(self._on_cancelled)
         worker.finished.connect(self._on_worker_finished)
@@ -147,7 +152,10 @@ class UpdateDialog(QDialog):
             return
         self._discard_prepared()
         self._release = None
+        self._pending_download = None
+        self.version_label.setText(f"当前软件版本：V{APP_VERSION}")
         self.notes_text.clear()
+        self.progress_bar.reset()
         self.progress_bar.setRange(0, 0)
         self.status_label.setText("正在检测 GitHub 最新稳定版…")
         self._start_worker()
@@ -167,8 +175,15 @@ class UpdateDialog(QDialog):
         self.status_label.setText(f"发现新版本 V{release.version}，正在准备自动下载…")
         self._pending_download = release
 
+    def _on_network_status(self, message):
+        """重试时保留进度；取消后的排队消息不能覆盖取消提示。"""
+        if not self._closing:
+            self.status_label.setText(message)
+
     def _on_progress(self, received, total):
         """显示下载进度，下载完后继续校验而不是提前开放安装。"""
+        if self._closing:
+            return
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(int(received * 100 / total) if total else 0)
         if received == total:
@@ -191,7 +206,11 @@ class UpdateDialog(QDialog):
     def _on_failure(self, message):
         """显示可重试的错误，不因网络错误关闭主程序。"""
         self.progress_bar.setRange(0, 100)
-        self.status_label.setText(f"更新未完成：{message}")
+        if self._worker is not None:
+            stage = "检测更新" if self._release is None else "下载或校验更新包"
+            self.status_label.setText(f"{stage}失败：{message}")
+        else:
+            self.status_label.setText(f"更新未完成：{message}")
 
     def _on_cancelled(self):
         """取消仅终止本次更新任务，主程序继续运行。"""
